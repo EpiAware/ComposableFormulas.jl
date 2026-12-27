@@ -171,9 +171,12 @@ function _add_indexed(x, terms::Tuple, padded)
     (; at, weight) = first(terms)
     return _add_indexed(_plus(x, padded, at, weight), Base.tail(terms), padded)
 end
-# A comprehension, as its gradient is faster than that of `padded[at]`.
-_plus(x, padded, at, ::Nothing) = [x[i] + padded[at[i]] for i in eachindex(x)]
-_plus(x, padded, at, weight) =
+# The gradient of a comprehension is faster than that of `padded[at]`, except
+# for the tracked arrays of ReverseDiff.
+_plus(x, padded, at, weight) = x .+ _weighted(padded[at], weight)
+_plus(x::Vector, padded, at, ::Nothing) =
+    [x[i] + padded[at[i]] for i in eachindex(x)]
+_plus(x::Vector, padded, at, weight) =
     [x[i] + weight[i] * padded[at[i]] for i in eachindex(x)]
 # Left as a broadcast, so that the sum of all terms runs as one loop.
 row_effects(p::GroupNumbers, θ) =
