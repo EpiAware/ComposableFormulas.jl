@@ -254,7 +254,8 @@ end
     formulas = (
         @formula(y ~ 0 + age & place), @formula(y ~ 1 + age * place),
         @formula(y ~ 1 + x + age & place), @formula(y ~ 0 + age & place & x),
-        @formula(y ~ 1 + place * x * age), @formula(y ~ 1 + place & sqrt(x) & age),
+        @formula(y ~ 1 + place * x * age),
+        @formula(y ~ 1 + place & sqrt(x) & age),
     )
     for f in formulas
         # Sorted groups, so that StatsModels uses the same order.
