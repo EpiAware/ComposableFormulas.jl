@@ -17,7 +17,7 @@ const LIGHT_TUTORIALS = String["groups.jl"]
 # in a fresh subprocess so native/memory state cannot accumulate. The
 # kit-managed AD-comparison page is registered in `HEAVY_BENCHMARKS` below
 # instead, so this list starts empty and is yours to fill.
-const HEAVY_TUTORIALS = String["fitting.jl", "renewal.jl"]
+const HEAVY_TUTORIALS = String["fitting.jl", "renewal.jl", "pathway.jl"]
 
 # Where tutorial `.jl` sources and rendered `.md` pages live, relative to
 # `docs/src`. The standard is `"tutorials"`; tutorials sit in its sub-folders.
@@ -30,6 +30,7 @@ const TUTORIALS_SUBDIR = "tutorials"
 const TUTORIAL_STUBS = Pair{String, String}[
     "fitting.md" => "# [Fitting a formula](@id fitting)",
     "renewal.md" => "# [From a formula to infections](@id renewal)",
+    "pathway.md" => "# [Formulas in a patient pathway](@id pathway)",
 ]
 
 # Heavy tutorials that always render from their `TUTORIAL_STUBS` heading and
@@ -230,6 +231,7 @@ const TUTORIALS = Pair{String, Any}[
     "Effects of groups" => "groups.md",
     "Fitting a formula" => "fitting.md",
     "From a formula to infections" => "renewal.md",
+    "Formulas in a patient pathway" => "pathway.md",
 ]
 
 # How-to guides: task pages and the FAQ, under `docs/src/how-to/`.

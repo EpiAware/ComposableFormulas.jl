@@ -34,6 +34,7 @@ pages = [
         "Effects of groups" => "tutorials/groups.md",
         "Fitting a formula" => "tutorials/fitting.md",
         "From a formula to infections" => "tutorials/renewal.md",
+        "Formulas in a patient pathway" => "tutorials/pathway.md",
     ],
     "How-to guides" => [
         "If you know brms or lme4" => "how-to/brms.md",

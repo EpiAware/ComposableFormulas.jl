@@ -16,7 +16,12 @@ See [Effects of groups](@ref groups) for what each term means.
 | `factor(year)` | A column of text or symbols in the table |
 | `scale(x)`, `x - mean(x)` | A column in the table, as a function gets one row at a time |
 | `offset(log(population))` | The same, after `using ComposableFormulas: offset` |
-| `s(x)`, `poly(x, 2)`, `gp(x)` | Not available, but [a package can add a term](@ref new-term) |
+| `ar()`, `arma()`, `gp(week)` | `trend(week)`, where `trend` is a model from ComposableTimeSeries |
+| `s(x)` | Splines are not available, but a smooth series over time is, and [a package can add a term](@ref new-term) |
+| `poly(x, 2)` | `x + x^2`, the same curve with other parameters |
+
+[ComposableTimeSeries](https://composabletimeseries.epiaware.org/dev/) has autoregressions, random walks, ARIMA models and Gaussian processes.
+Its page "Series in a formula using ComposableFormulas" shows how to use one as a term.
 
 ## Groups
 
