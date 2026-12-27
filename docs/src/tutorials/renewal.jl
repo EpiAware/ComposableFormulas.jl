@@ -1,7 +1,7 @@
 # # [From a formula to infections](@id renewal)
 #
 # This page is for anyone who wants infections in several places, with a reproduction number R that differs between them.
-# It assumes you have read [Effects of groups](@ref groups), and ends in a renewal model for two places.
+# It assumes you have read [Effects of groups](@ref groups), and fits a renewal model for two places.
 #
 # ## R for each place and day
 #
@@ -55,4 +55,58 @@ draw(
 # R in the South falls below 1 after about 44 days, and infections there stop growing at about the same time.
 # In the North R stays above 1, and infections keep growing.
 #
-# To estimate the effects from data, put the renewal inside the likelihood of [a fit](@ref fitting), which gets the same matrix.
+# ## The effects from cases
+#
+# With cases in place of a known R, the effects can be estimated.
+# We draw cases from the infections above, with a mean equal to the number of infections on each day.
+
+using StableRNGs: StableRNG
+
+cases = rand.(StableRNG(1), Poisson.(infections));
+
+# A slope for each day adds up over 60 days, so its prior is narrow.
+
+R = effects(
+    @formula(log(R) ~ 1 + place * day), table; by = (:place, :day),
+    priors = (;
+        fixed = [Normal(0, 0.5), Normal(0, 0.5), Normal(0, 0.02), Normal(0, 0.02)],
+    )
+);
+
+# [DistributionsInference](https://distributionsinference.epiaware.org/stable/) turns the formula into a part of a larger model.
+# In a Wren model `r = R ~ part` draws the effects from their priors and gives R as the same matrix.
+# The number of infections at the start is another unknown.
+
+using DistributionsInference: from_inference, to_wren
+using Wren, ForwardDiff
+
+@wren function epidemic(part, cases)
+    r = R ~ part
+    seed ~ LogNormal(log(10), 0.5)
+    infections = reproduction_number(Incidence(Gamma(2.5, 2.0)), r; seed)
+    @addloglikelihood sum(logpdf.(Poisson.(infections), cases))
+end
+
+chain = Wren.nuts(
+    StableRNG(2), epidemic(to_wren(R), cases), 1000, 1;
+    adtype = Wren.AutoForwardDiff(), progress = false
+);
+
+# `prefix` is the name that the model gave the part, and `from_inference` gives R for every draw.
+
+draws = from_inference(R, chain; prefix = :R, each = true)
+middle(p) = [quantile(getindex.(draws, i), p) for i in eachindex(draws[1])]
+fitted = @transform(
+    long(R(θ), "R"), :lower = middle(0.05), :upper = middle(0.95)
+)
+draw(
+    data(fitted) * (
+        mapping(:day => "Day", :lower, :upper; color = :place => "Place") *
+            visual(Band; alpha = 0.4) +
+            mapping(:day => "Day", :value => "R"; color = :place => "Place") *
+            visual(Lines; linestyle = :dash)
+    ); axis = (; ylabel = "R")
+)
+
+# The bands hold 90% of the draws, and the dashed lines are the R that the cases came from.
+# `to_turing(R)` gives the same part for a Turing model.

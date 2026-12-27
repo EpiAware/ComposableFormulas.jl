@@ -34,8 +34,8 @@ The effects add up on the logit scale, so they stay between 0 and 1.
 
 - [Effects of groups](@ref groups) covers each kind of term, with a plot for each.
 - [Fitting a formula](@ref fitting) estimates the effects from data.
-- [From a formula to infections](@ref renewal) ends in a renewal model for two places.
-- [Formulas in a patient pathway](@ref pathway) puts formulas in the delays and risks of a patient.
+- [From a formula to infections](@ref renewal) fits a renewal model for two places.
+- [Formulas in a patient pathway](@ref pathway) fits formulas for the delay and the risk of death of each patient.
 - [If you know brms or lme4](@ref brms) puts their formulas beside the ones here.
 - Full interface: [Public API](@ref public-api).
 - Problems and questions: open an issue on the [GitHub repository](https://github.com/EpiAware/ComposableFormulas.jl).
