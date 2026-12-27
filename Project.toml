@@ -1,7 +1,7 @@
 name = "ComposableFormulas"
 uuid = "a3e041cd-1912-4d1f-8f0b-838257b18f18"
 license = "MIT"
-version = "0.1.0"
+version = "0.1.1"
 authors = ["Sam Abbott", "EpiAware contributors"]
 
 [workspace]
