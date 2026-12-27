@@ -65,6 +65,15 @@ chain = Wren.nuts(
 
 # `to_turing` gives the same model for Turing, and `to_logdensity` a log density for any other sampler.
 #
+# With many records in each place the intercept and the effects of places depend strongly on each other, and the sampler slows down.
+# A dense mass matrix then helps, as this argument of `Wren.nuts` gives:
+#
+# ```julia
+# warmup_stages = Wren.DynamicHMC.default_warmup_stages(; M = Symmetric)
+# ```
+#
+# With few records it is slower than the default.
+#
 # ## The effects
 #
 # `to_parameters` gives the draws of each parameter.
