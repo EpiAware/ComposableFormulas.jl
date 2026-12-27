@@ -1,23 +1,18 @@
 # PACKAGE-OWNED — scaffold writes this once and never overwrites it.
 #
-# Minimal AD-fixture registry implementing the EpiAwarePackageTools
-# `ADRegistry` contract: scenarios (each with a ForwardDiff reference), a
-# backend list, and broken/skip bookkeeping, consumed by the shared harness
-# (`test/ad/setup.jl`). Replace the placeholder scenario with the package's
-# own differentiable log densities and add the backends it supports.
-#
-# If the package's log densities use EpiAwareADTools' AD-safe hooks
-# (`cdf_ad_safe`, `primal`, ...), add scenarios here that exercise those
-# paths so the per-backend matrix covers them. See
-# https://github.com/EpiAware/EpiAwareADTools.jl.
+# AD-fixture registry implementing the EpiAwarePackageTools `ADRegistry`
+# contract: scenarios (each with a ForwardDiff reference), a backend list,
+# and broken/skip bookkeeping, consumed by the shared harness
+# (`test/ad/setup.jl`).
 module ADFixtures
 
 using ADTypes: AutoForwardDiff, AutoReverseDiff, AutoEnzyme, AutoMooncake,
     AutoMooncakeForward
-using DifferentiationInterface: DifferentiationInterface, Constant
+using DifferentiationInterface: DifferentiationInterface
 import DifferentiationInterfaceTest as DIT
 import ForwardDiff, ReverseDiff, Enzyme, Mooncake
-using ComposableFormulas
+using ComposableFormulas: effects, logit
+using StatsModels: @formula
 
 export scenarios, backends, broken_scenario_names,
     backend_broken_scenarios, backend_skip_scenarios, reference_skip_scenarios
@@ -29,39 +24,69 @@ function _reference(f, θ, contexts)
     )
 end
 
+# Rows for two ages, three places and four weeks.
+const TABLE = [
+    (; age, place, week = week / 4) for week in 1:4
+        for place in (:north, :south, :west) for age in (:child, :adult)
+]
+
+# The effects are constants of the module, as Enzyme cannot prove that a
+# function which holds a matrix leaves it unchanged. `scenarios.jl` tests
+# such a function with the annotation Enzyme asks for.
+const REPRODUCTION = effects(@formula(log(R) ~ 1 + age + (1 | place)), TABLE)
+const RISK = effects(
+    @formula(logit(p) ~ 1 + age * week + (1 | place) + (week | place)), TABLE
+)
+const LINE = effects(@formula(mu ~ 0 + age & week), TABLE)
+# Counts out of 10.
+const DEATHS = [mod(3i, 7) for i in eachindex(TABLE)]
+
+# Every parameter of a formula is in `x`, with each `σ` on the log scale.
+reproduction(x) = sum(
+    abs2,
+    REPRODUCTION((fixed = x[1:2], place = (σ = exp(x[3]), z = x[4:6])))
+)
+function risk(x)
+    p = RISK(
+        (
+            fixed = x[1:4], place = (σ = exp(x[5]), z = x[6:8]),
+            week_place = (σ = exp(x[9]), z = x[10:12]),
+        )
+    )
+    return sum(@. DEATHS * log(p) + (10 - DEATHS) * log(1 - p))
+end
+line(x) = sum(abs2, LINE((; fixed = x)))
+
+"The scenarios as `(; name, f, x)`."
+function problems()
+    start(n) = [0.3 * (-1)^i * i / 4 for i in 1:n]
+    return [
+        (name = "log link, a group", f = reproduction, x = start(6)),
+        (name = "logit link, slopes by group", f = risk, x = start(12)),
+        (name = "fixed effects alone", f = line, x = start(2)),
+    ]
+end
+
 @doc raw"""
     scenarios(; with_reference = false, category = :marginal)
 
 The AD gradient scenarios. Each is a `DIT.Scenario{:gradient, :out}` whose
-`res1` carries a ForwardDiff reference when `with_reference = true`. Replace the
-placeholder with the package's own differentiable log densities; group them by
-`category` if the package distinguishes scenario groups (e.g. `:marginal` vs
-`:latent`).
+`res1` carries a ForwardDiff reference when `with_reference = true`.
 """
 function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     out = DIT.Scenario{:gradient, :out}[]
-    # Placeholder: a plain differentiable function so the harness runs out of
-    # the box. Swap for a real log density, e.g.
-    #   f = (θ, obs) -> sum(x -> logpdf(SomeDist(θ...), x), obs)
-    θ = [1.0, 2.0]
-    f = θ -> sum(abs2, θ)
-    push!(
-        out,
-        DIT.Scenario{:gradient, :out}(
-            f, θ; name = "placeholder sum_squares",
-            res1 = with_reference ? _reference(f, θ, ()) : nothing
-        )
-    )
+    category === :marginal || return out
+    for (; name, f, x) in problems()
+        res1 = with_reference ? _reference(f, x, ()) : nothing
+        push!(out, DIT.Scenario{:gradient, :out}(f, x; name, res1))
+    end
     return out
 end
 
 @doc raw"""
     backends()
 
-The AD backends to test, as `(; name, backend)` named tuples. Seeded to match
-every backend `test/ad/scenarios.jl` emits a testitem for, so a fresh package
-passes its AD suite out of the box; trim to the subset the package actually
-supports.
+The AD backends to test, as `(; name, backend)` named tuples.
 """
 function backends()
     return [

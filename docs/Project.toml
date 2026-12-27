@@ -11,7 +11,9 @@ DocumenterCitations = "daee34ce-89f3-4625-b898-19384cb65244"
 DocumenterVitepress = "4710194d-e776-4893-9690-8d956a29c365"
 EpiAwarePackageTools = "7aaea248-0d11-4a0d-a7dc-86da30abb951"
 Literate = "98b081ad-f1c9-55d3-8b20-4c87d4299306"
+Mooncake = "da2b9cff-9c12-43a0-ae48-6db2b0edb7d6"
 Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
+StatsModels = "3eaba693-59b7-5ba5-a881-562e759f1c8d"
 
 [sources]
 ADFixtures = {path = "../test/ADFixtures"}
@@ -29,4 +31,6 @@ DocumenterCitations = "1"
 DocumenterVitepress = "0.3"
 EpiAwarePackageTools = "0.6"
 Literate = "2"
+Mooncake = "0.5"
 Statistics = "1"
+StatsModels = "0.7"

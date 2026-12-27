@@ -31,10 +31,14 @@ pages = [
     "Home" => "index.md",
     "Tutorials" => [
         "Overview" => "tutorials/index.md",
+        "Effects of groups" => "tutorials/groups.md",
     ],
     "Reference" => [
         "Public API" => "lib/public.md",
         "Internal API" => "lib/internals.md",
+        "Extensions" => [
+            "Mooncake" => "extensions/mooncake.md",
+        ],
     ],
     "Benchmarks" => [
         "AD comparison" => "benchmarks/ad-comparison.md",
