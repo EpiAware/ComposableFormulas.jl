@@ -121,7 +121,7 @@ function effects(
     data = _columns(formula, _is_row(table) ? [table] : table)
     known = levels === table ? data :
         merge(data, _columns(formula, levels; required = false))
-    own = map(t -> _own_term(t, known), rhs)
+    own = map(t -> _own_term(t, data, known), rhs)
     fixed = _fixed(rhs[own .=== nothing], known)
     parts = Pair{Symbol, Any}[]
     fixed === nothing || push!(parts, :fixed => fixed)
@@ -206,14 +206,14 @@ _is_group(t) = t isa FunctionTerm && t.f === (|)
 
 # The name and the part of a term with parameters of its own, or `nothing` for
 # one that belongs to the fixed effects.
-_own_term(t, known) = nothing
-_own_term(t::FunctionTerm, known) =
-    _is_group(t) ? _groups(t, known) : _model_term(t, known, nothing)
+_own_term(t, data, known) = nothing
+_own_term(t::FunctionTerm, data, known) = _is_group(t) ?
+    _groups(t, data, known) : _model_term(t, data, known, nothing)
 
-function _model_term(t::FunctionTerm, known, group)
+function _model_term(t::FunctionTerm, data, known, group)
     columns = Tuple(map(_argument, t.args))
-    part = group === nothing ? read_term(t.f, columns, known) :
-        read_term(t.f, columns, known, group)
+    part = group === nothing ? read_term(t.f, columns, data, known) :
+        read_term(t.f, columns, data, known, group)
     part === nothing && return nothing
     name = Symbol(first(t.exorig.args))
     return (group === nothing ? name : Symbol(name, "_", group)) => part
@@ -288,10 +288,10 @@ end
 # Whether another package has a method for the function in a term.
 _is_model(t) = false
 _is_model(t::FunctionTerm) =
-    which(read_term, Tuple{typeof(t.f), Tuple, NamedTuple}) !==
-    which(read_term, Tuple{Any, Any, Any})
+    which(read_term, Tuple{typeof(t.f), Tuple, NamedTuple, NamedTuple}) !==
+    which(read_term, Tuple{Any, Any, Any, Any})
 
-function _groups(t::FunctionTerm, known)
+function _groups(t::FunctionTerm, data, known)
     slope, group = t.args
     group isa Term || throw(
         ArgumentError(
@@ -300,7 +300,7 @@ function _groups(t::FunctionTerm, known)
         )
     )
     if slope isa FunctionTerm
-        term = _model_term(slope, known, group.sym)
+        term = _model_term(slope, data, known, group.sym)
         return term === nothing ? _throw_slope(group.sym, t) : term
     end
     name, x = _slope(slope, group.sym, t)

@@ -20,7 +20,7 @@ struct WalkTerm        # how the model reads a table
     days::UnitRange{Int}
 end
 
-ComposableFormulas.read_term(::Walk, columns, known) =
+ComposableFormulas.read_term(::Walk, columns, data, known) =
     WalkTerm(only(columns), UnitRange(extrema(known[only(columns)])...))
 ComposableFormulas.parameters(w::WalkTerm) =
     (σ = Parameter(; lower = 0), z = Parameter(length(w.days)))
@@ -65,7 +65,7 @@ Give `Parameter` a `prior` where the range does not lead to a good one.
 
 ## Groups
 
-`(trend(day) | place)` calls `read_term` with a fourth argument, `:place`, and names the parameters `trend_place`.
+`(trend(day) | place)` calls `read_term` with a last argument, `:place`, and names the parameters `trend_place`.
 Add a method for it if each group can have a term of its own, with a row of `z` for each group, and find the row of each place in `at_rows`.
 `Walk` has no such method, so users get an error that says so.
 
@@ -74,3 +74,4 @@ Add a method for it if each group can have a term of its own, with a row of `z` 
 `at_rows` runs again for every new table.
 Throw an error if the term has no value for a row, as `Walk` does for a day after the last.
 `known` holds the columns of `levels`, so users include days to come there.
+`data` holds those of the table alone, for a term that needs to tell the two apart.

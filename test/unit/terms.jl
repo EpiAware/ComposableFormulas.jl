@@ -18,7 +18,7 @@
         at::Vector{CartesianIndex{2}}
     end
     function ComposableFormulas.read_term(
-            w::Walk, columns, known, group = nothing
+            w::Walk, columns, data, known, group = nothing
         )
         column = only(columns)
         days = UnitRange(extrema(known[column])...)
@@ -86,6 +86,43 @@ end
     @test R((; fixed = [2.0]))[end] == 4.0
 end
 
+@testitem "a term can tell the table from `levels`" begin
+    using ComposableFormulas: ComposableFormulas, Parameter, effects
+    using StatsModels
+
+    # A slope from the average of the days in the table.
+    struct Centred end
+    struct CentredTerm
+        column::Symbol
+        middle::Float64
+        last::Int
+    end
+    ComposableFormulas.read_term(::Centred, columns, data, known) =
+        CentredTerm(
+        only(columns), sum(data.day) / length(data.day), maximum(known.day)
+    )
+    ComposableFormulas.read_term(::Centred, columns, data, known, group) =
+        CentredTerm(group, sum(data.day), maximum(known.day))
+    ComposableFormulas.parameters(::CentredTerm) = (; slope = Parameter())
+    ComposableFormulas.at_rows(t::CentredTerm, data) =
+        data.day .- t.middle
+    ComposableFormulas.row_effects(x::Vector{Float64}, θ) = θ.slope .* x
+
+    line = Centred()
+    days(n) = [(; day, place = :n) for day in 1:n]
+    R = effects(@formula(mu ~ 0 + line(day)), days(3); levels = days(5))
+    θ = (; line = (; slope = 2.0))
+    @test R(θ) == [-2.0, 0.0, 2.0]
+    @test effects(R, days(5))(θ) == [-2.0, 0.0, 2.0, 4.0, 6.0]
+    @test R.info.terms.line.last == 5
+    alone = effects(@formula(mu ~ 0 + line(day)), days(3))
+    @test alone.info.terms.line.last == 3
+    each = effects(
+        @formula(mu ~ 0 + (line(day) | place)), days(3); levels = days(5)
+    )
+    @test each.info.terms.line_place == CentredTerm(:place, 6.0, 5)
+end
+
 @testitem "a term has priors and is fitted like others" setup = [Walks] begin
     using ComposableFormulas: priors
     using DistributionsInference
@@ -143,7 +180,7 @@ end
         @formula(mu ~ place & trend(day)), table
     )
     struct Alone end
-    ComposableFormulas.read_term(::Alone, columns, known) = columns
+    ComposableFormulas.read_term(::Alone, columns, data, known) = columns
     alone = Alone()
     @test_throws "cannot have one for each `place`" effects(
         @formula(mu ~ (alone(day) | place)), table
