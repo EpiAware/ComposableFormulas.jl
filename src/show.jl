@@ -12,5 +12,8 @@ _text(t::Term) = string(t.sym)
 _text(t::ConstantTerm) = string(t.n)
 _text(t::InteractionTerm) = join(map(_text, t.terms), " & ")
 _text(t::FunctionTerm) =
-    _is_group(t) ? string("(", t.exorig, ")") : string(t.exorig)
+    _is_loose(t.exorig) ? string("(", t.exorig, ")") : string(t.exorig)
+# Whether an expression needs brackets inside a sum, as `x > 3` does.
+_is_loose(e) = length(e.args) > 2 && Base.isbinaryoperator(first(e.args)) &&
+    Base.operator_precedence(first(e.args)) <= Base.operator_precedence(:+)
 _text(t) = string(t)

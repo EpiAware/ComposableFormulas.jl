@@ -23,6 +23,7 @@ module ComposableFormulas
 using Dates: TimeType
 using InverseFunctions: NoInverse, inverse
 using LogExpFunctions: logit
+using Statistics: mean, median, std, var
 using StatsAPI: offset
 using StatsModels: CategoricalTerm, ConstantTerm, DummyCoding, FormulaTerm,
     FunctionTerm, InteractionTerm, MatrixTerm, StatisticalModel, StatsModels,
