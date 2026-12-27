@@ -229,10 +229,12 @@ const TUTORIALS = Pair{String, Any}[
     "Effects of groups" => "groups.md",
     "Fitting a formula" => "fitting.md",
     "From a formula to infections" => "renewal.md",
+    "Formulas in a patient pathway" => "pathway.md",
 ]
 
 # How-to guides: task pages and the FAQ, under `docs/src/how-to/`.
 const HOW_TO_GUIDES = Pair{String, Any}[
+    "If you know brms or lme4" => "brms.md",
     "Add a term from your own package" => "new-term.md",
 ]
 
