@@ -258,7 +258,7 @@ _argument(t) = t
 function _fixed(plain, known)
     isempty(plain) && push!(plain, ConstantTerm(1))
     foreach(_check_interaction, plain)
-    foreach(_check_arithmetic, plain)
+    foreach(t -> _check_arithmetic(t, known), plain)
     columns = _group_columns(plain)
     levels = Dict{Symbol, Vector}()
     numeric = Symbol[]
@@ -324,12 +324,24 @@ function _check_interaction(t::InteractionTerm)
     )
     return nothing
 end
-# A minus, or the square of a sum, changes the terms of a formula in R and brms,
-# and is arithmetic on the columns here.
-_check_arithmetic(t) = nothing
-_check_arithmetic(t::InteractionTerm) = foreach(_check_arithmetic, t.terms)
-function _check_arithmetic(t::FunctionTerm)
+# These change the terms of a formula in R and brms, and are arithmetic on the
+# columns here.
+_check_arithmetic(t, known) = nothing
+_check_arithmetic(t::InteractionTerm, known) =
+    foreach(x -> _check_arithmetic(x, known), t.terms)
+function _check_arithmetic(t::FunctionTerm, known)
     _check_by_row(t)
+    t.f === (:) && throw(
+        ArgumentError(
+            "`$(t.exorig)` is not an interaction. Write one as `age & place`"
+        )
+    )
+    t.f === (/) && any(x -> _is_text(x, known), t.args) && throw(
+        ArgumentError(
+            "`$(t.exorig)` divides, and needs columns of numbers. For the " *
+                "effect of `place` in each `age` write `age + age & place`"
+        )
+    )
     first_is_sum = _is_sum(first(t.args))
     if t.f === (-) && length(t.args) == 2 &&
             (first_is_sum || _is_one(last(t.args)))
@@ -351,6 +363,7 @@ function _check_arithmetic(t::FunctionTerm)
     return nothing
 end
 _is_sum(t) = t isa FunctionTerm && t.f in (+, -) && length(t.args) > 1
+_is_text(t, known) = t isa Term && !(eltype(known[t.sym]) <: Real)
 _is_one(t) = t isa ConstantTerm && t.n == 1
 
 # A function in a formula gets one row at a time, so the mean of a column would

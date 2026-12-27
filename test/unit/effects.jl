@@ -345,6 +345,9 @@ end
     @test_throws "`(1 + x) - x`" given(@formula(mu ~ 1 + x - x))
     @test_throws "`(1 + age) - x`" given(@formula(mu ~ 1 + age - x))
     @test_throws "does not give interactions" given(@formula(mu ~ (x + week)^2))
+    @test_throws "Write one as `age & place`" given(@formula(mu ~ age:x))
+    @test_throws "Write one as `age & place`" given(@formula(mu ~ ((1 | age):x)))
+    @test_throws "write `age + age & place`" given(@formula(mu ~ 1 + age / x))
     one_row = "one row at a time"
     @test_throws one_row given(@formula(mu ~ 1 + mean(x)))
     @test_throws one_row given(@formula(mu ~ 1 + log(x / maximum(x))))
