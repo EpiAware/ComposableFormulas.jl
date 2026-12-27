@@ -238,7 +238,7 @@ end
     trend = Walk(1.0)
     walks = @formula(mu ~ 1 + (trend(day) | place))
     @test_throws "only `σ`" given(f, (; noise_place = :z))
-    @test_throws "does not support `separate`" given(walks, (; trend_place = :σ))
+    @test_throws "not support `separate`" given(walks, (; trend_place = :σ))
     @test_throws "names the term `trend`" given(walks, (; trend = :σ))
     @test_throws "has no groups" given(
         @formula(mu ~ 0 + trend(day)), (; trend = :σ)
