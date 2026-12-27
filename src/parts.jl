@@ -176,8 +176,10 @@ end
 _plus(x, padded, at, weight) = x .+ _weighted(padded[at], weight)
 _plus(x::Vector, padded, at, ::Nothing) =
     [x[i] + padded[at[i]] for i in eachindex(x)]
+# The weights are applied apart, as Enzyme refuses constant weights beside the
+# parameters in one comprehension.
 _plus(x::Vector, padded, at, weight) =
-    [x[i] + weight[i] * padded[at[i]] for i in eachindex(x)]
+    x .+ _weighted([padded[i] for i in at], weight)
 # Left as a broadcast, so that the sum of all terms runs as one loop.
 row_effects(p::GroupNumbers, θ) =
     Base.broadcasted(*, θ.σ, _weighted(θ.z[p.level], p.weight))
