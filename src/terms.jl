@@ -125,7 +125,19 @@ R((; week = (; height = [1, 2, 3, 4, 5, 6, 7])))
 ```
 """
 read_term(model, columns, data, known) = nothing
+# A call with `separate` comes here too for a model whose own method lacks it,
+# as Julia looks for a method that takes the keyword.
 function read_term(model, columns, data, known, group; separate = ())
+    if !isempty(separate)
+        part = read_term(model, columns, data, known, group)
+        part === nothing && return nothing
+        throw(
+            ArgumentError(
+                "a term of type $(typeof(model)) does not support `separate`, " *
+                    "so `$group` cannot have parameters of its own in it"
+            )
+        )
+    end
     read_term(model, columns, data, known) === nothing && return nothing
     throw(
         ArgumentError(

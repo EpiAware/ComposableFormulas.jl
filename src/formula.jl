@@ -342,17 +342,8 @@ function _model_term(t::FunctionTerm, data, known, group, separate)
 end
 _group_term(t, columns, data, known, group, ::Tuple{}) =
     read_term(t.f, columns, data, known, group)
-function _group_term(t, columns, data, known, group, separate)
-    types = typeof((t.f, columns, data, known, group))
-    hasmethod(read_term, types, (:separate,)) &&
-        return read_term(t.f, columns, data, known, group; separate)
-    throw(
-        ArgumentError(
-            "`($(t.exorig) | $group)` cannot have a parameter for each " *
-                "`$group`, as its model does not support `separate`"
-        )
-    )
-end
+_group_term(t, columns, data, known, group, separate) =
+    read_term(t.f, columns, data, known, group; separate)
 _argument(t::Term) = t.sym
 _argument(t::ConstantTerm) = t.n
 _argument(t) = t
