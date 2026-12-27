@@ -15,11 +15,11 @@ using StableRNGs: StableRNG
 
 patients = DataFrame(
     [
-        (; age, place) for _ in 1:100 for place in ["North", "South"]
+        (; age, place) for _ in 1:50 for place in ["North", "South"]
             for age in ["Child", "Adult", "Old"]
     ]
 )
-delay = effects(@formula(mu ~ 1 + age + (1 | place)), patients)
+delay = effects(@formula(mu ~ 1 + age + place), patients)
 risk = effects(@formula(logit(p) ~ 1 + age), patients);
 
 # ## A pathway for each patient
@@ -33,7 +33,7 @@ pathway(mu, p) = sequential(
         :death => (Gamma(2.0, 4.0), p), :discharge => Gamma(3.0, 3.0)
     )
 )
-θ_delay = (fixed = [1.0, 0.3, 0.7], place = (σ = 0.3, z = [-1.0, 1.0]))
+θ_delay = (; fixed = [0.7, 0.3, 0.7, 0.6])
 θ_risk = (; fixed = [-3.0, 1.0, 2.5])
 pathways = pathway.(delay(θ_delay), risk(θ_risk));
 
@@ -86,25 +86,28 @@ chain = Wren.nuts(
 );
 
 # `prefix` says which of the two to read back.
-# Here are the effects of age from both, as 90% intervals, with crosses at the values that drew the records.
+# Here are the effects from both, as 90% intervals, with crosses at the values that drew the records.
 
-function ages(E, θ, prefix)
+function compared(E, θ, prefix)
     fixed = reduce(hcat, to_parameters(E, chain; prefix).fixed)
     return DataFrame(
-        name = coefnames(E).fixed[2:3], truth = θ.fixed[2:3],
-        lower = quantile.(eachrow(fixed)[2:3], 0.05),
-        upper = quantile.(eachrow(fixed)[2:3], 0.95), on = "$prefix"
+        name = coefnames(E).fixed, truth = θ.fixed,
+        lower = quantile.(eachrow(fixed), 0.05),
+        upper = quantile.(eachrow(fixed), 0.95), on = "$prefix"
     )
 end
-estimates = vcat(ages(delay, θ_delay, :delay), ages(risk, θ_risk, :risk))
+estimates = vcat(
+    compared(delay, θ_delay, :delay), compared(risk, θ_risk, :risk)
+)
 draw(
     data(estimates) * mapping(; col = :on) * (
         mapping(:name => "", :lower, :upper) *
             visual(Rangebars; linewidth = 6, alpha = 0.4) +
             mapping(:name => "", :truth) * visual(Scatter; marker = :xcross)
     );
-    axis = (; ylabel = "Effect compared with a child"),
-    figure = (; size = (700, 350))
+    axis = (; ylabel = "Effect", xticklabelrotation = 0.4),
+    facet = (; linkxaxes = :none, linkyaxes = :none),
+    figure = (; size = (800, 350))
 )
 
 # The fit recovers the effects on the delay and on the risk.
