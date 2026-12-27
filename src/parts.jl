@@ -55,8 +55,8 @@ function at_rows(p::Fixed, data)
     return FixedNumbers(X, columns, Tuple(indexed))
 end
 
-# A matrix is faster for a few columns.
-_has_many_groups(t) = width(t) > 8 && _is_indexable(t)
+# A matrix has the faster gradients for a few columns.
+_has_many_groups(t) = width(t) > 16 && _is_indexable(t)
 _is_indexable(::CategoricalTerm) = true
 _is_indexable(t::InteractionTerm) =
     all(x -> x isa CategoricalTerm || width(x) == 1, t.terms)
@@ -164,10 +164,22 @@ parameters(p::Groups) =
 row_effects(p::FixedNumbers{Tuple{}}, β) = p.X * β
 function row_effects(p::FixedNumbers, β)
     padded = vcat(zero(eltype(β)), β)
-    each = map(t -> _weighted(padded[t.at], t.weight), p.indexed)
-    isempty(p.columns) && return .+(each...)
-    return .+(p.X * β[p.columns], each...)
+    return _add_indexed(p.X * β[p.columns], p.indexed, padded)
 end
+_add_indexed(x, ::Tuple{}, padded) = x
+function _add_indexed(x, terms::Tuple, padded)
+    (; at, weight) = first(terms)
+    return _add_indexed(_plus(x, padded, at, weight), Base.tail(terms), padded)
+end
+# The gradient of a comprehension is faster than that of `padded[at]`, except
+# for the tracked arrays of ReverseDiff.
+_plus(x, padded, at, weight) = x .+ _weighted(padded[at], weight)
+_plus(x::Vector, padded, at, ::Nothing) =
+    [x[i] + padded[at[i]] for i in eachindex(x)]
+# The weights are applied apart, as Enzyme refuses constant weights beside the
+# parameters in one comprehension.
+_plus(x::Vector, padded, at, weight) =
+    x .+ _weighted([padded[i] for i in at], weight)
 # Left as a broadcast, so that the sum of all terms runs as one loop.
 row_effects(p::GroupNumbers, θ) =
     Base.broadcasted(*, θ.σ, _weighted(θ.z[p.level], p.weight))
