@@ -54,6 +54,7 @@ end
 @doc raw"""
     read_term(model, columns, data, known)
     read_term(model, columns, data, known, group)
+    read_term(model, columns, data, known, group; separate)
 
 Read the term `model(week)` of a formula, or `(model(week) | place)`, and
 return an object that describes it.
@@ -82,6 +83,12 @@ more.
   table, such as days to come.
   It is the same as `data` if `effects` was given no `levels`.
 - `group`: the name of the column after `|`.
+
+# Keyword Arguments
+- `separate`: a tuple with the names of the parameters that each group has its
+  own of, from `separate` in `effects`.
+  It is given only if the user asks for it, and a method without this keyword
+  is an error then.
 
 # Examples
 
@@ -118,7 +125,19 @@ R((; week = (; height = [1, 2, 3, 4, 5, 6, 7])))
 ```
 """
 read_term(model, columns, data, known) = nothing
-function read_term(model, columns, data, known, group)
+# A call with `separate` comes here too for a model whose own method lacks it,
+# as Julia looks for a method that takes the keyword.
+function read_term(model, columns, data, known, group; separate = ())
+    if !isempty(separate)
+        part = read_term(model, columns, data, known, group)
+        part === nothing && return nothing
+        throw(
+            ArgumentError(
+                "a term of type $(typeof(model)) does not support " *
+                    "`separate`, so each `$group` has the same parameters"
+            )
+        )
+    end
     read_term(model, columns, data, known) === nothing && return nothing
     throw(
         ArgumentError(

@@ -194,3 +194,60 @@ end
     )
     @test_throws "has to be below" Parameter(; lower = 1, upper = 0)
 end
+
+@testitem "each group can have a parameter of its own" setup = [Walks] begin
+    using ComposableFormulas: priors
+
+    # Noise around zero, with one `σ` or one for each group.
+    struct Noise end
+    struct NoiseTerm
+        group::Symbol
+        levels::Vector
+        separate::Bool
+    end
+    ComposableFormulas.read_term(::Noise, columns, data, known) = nothing
+    function ComposableFormulas.read_term(
+            ::Noise, columns, data, known, group; separate = ()
+        )
+        separate in ((), (:σ,)) || throw(ArgumentError("only `σ`"))
+        return NoiseTerm(group, unique(known[group]), !isempty(separate))
+    end
+    ComposableFormulas.parameters(n::NoiseTerm) = (;
+        σ = n.separate ? Parameter(length(n.levels); lower = 0) :
+            Parameter(; lower = 0),
+    )
+    ComposableFormulas.at_rows(n::NoiseTerm, data) =
+        Int.(indexin(data[n.group], n.levels))
+    ComposableFormulas.row_effects(at::Vector{Int}, θ) =
+        θ.σ isa Real ? fill(θ.σ, length(at)) : θ.σ[at]
+
+    noise = Noise()
+    f = @formula(mu ~ 0 + (noise(day) | place))
+    @test effects(f, table)((; noise_place = (; σ = 2.0))) == fill(2.0, 8)
+    for name in (:σ, (:σ,))
+        E = effects(f, table; separate = (; noise_place = name))
+        θ = (; noise_place = (; σ = [1.0, 3.0]))
+        @test E(θ) == repeat([1.0, 3.0], 4)
+        @test effects(E, table[2])(θ) == 3.0
+        @test length(priors(E).noise_place.σ) == 2
+    end
+    E = effects(f, table; separate = (; noise_place = :σ))
+    @test endswith(sprint(show, E), "; separate = (noise_place = :σ,))")
+
+    given(f, separate) = effects(f, table; separate)
+    trend = Walk(1.0)
+    walks = @formula(mu ~ 1 + (trend(day) | place))
+    @test_throws "only `σ`" given(f, (; noise_place = :z))
+    @test_throws "not support `separate`" given(walks, (; trend_place = :σ))
+    @test_throws "names the term `trend`" given(walks, (; trend = :σ))
+    @test_throws "has no groups" given(
+        @formula(mu ~ 0 + trend(day)), (; trend = :σ)
+    )
+    @test_throws "`place` cannot have" given(
+        @formula(mu ~ 1 + (1 | place)), (; place = :σ)
+    )
+    @test_throws "`fixed` cannot have" given(walks, (; fixed = :σ))
+    for wrong in (:σ, (; trend_place = ()), (; trend_place = "σ"))
+        @test_throws "`separate = (; trend_place = :σ)`" given(walks, wrong)
+    end
+end

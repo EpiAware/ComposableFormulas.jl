@@ -6,6 +6,7 @@ struct Info
     priors::NamedTuple
     by::Any
     centred::Union{Nothing, Symbol}
+    separate::NamedTuple
 end
 
 @doc raw"""
@@ -64,7 +65,9 @@ struct Effects{
 end
 
 # `table` is the one the user gave, as a single row gives a single number.
-function _effects(terms, inverse, formula, table, priors, by, centred)
+function _effects(
+        terms, inverse, formula, table, priors, by, centred, separate
+    )
     single = _is_row(table)
     data = single ? _columns(formula, [table]) : _columns(formula, table; by)
     arrangement = single ? AsNumber() : _arrangement(by, data)
@@ -73,7 +76,7 @@ function _effects(terms, inverse, formula, table, priors, by, centred)
     return Effects(
         map(t -> at_rows(t, data), terms), _offsets(formula, data), inverse,
         ps, _held(ps, priors), arrangement,
-        Info(formula, length(first(data)), terms, priors, by, centred)
+        Info(formula, length(first(data)), terms, priors, by, centred, separate)
     )
 end
 

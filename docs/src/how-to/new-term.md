@@ -69,6 +69,10 @@ Give `Parameter` a `prior` where the range does not lead to a good one.
 Add a method for it if each group can have a term of its own, with a row of `z` for each group, and find the row of each place in `at_rows`.
 `Walk` has no such method, so users get an error that says so.
 
+Users can ask for a parameter of its own for each group, as in `separate = (; trend_place = :σ)`.
+To support it, give that method the keyword `separate`, a tuple of names, and return a vector from `parameters` for each of them.
+Write the keyword by its name, as `kwargs...` would accept every request without a message.
+
 ## Rows outside the term
 
 `at_rows` runs again for every new table.
