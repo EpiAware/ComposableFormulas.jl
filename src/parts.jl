@@ -7,8 +7,20 @@ struct Fixed
     numeric::Vector{Symbol}
 end
 
-struct FixedNumbers
+# The columns of a few numbers form a matrix `X`. A term with many groups would
+# fill it with zeros, so it keeps the column that each row is in.
+struct FixedNumbers{I <: Tuple}
     X::Matrix{Float64}
+    "The column of `X` in the parameters."
+    columns::Vector{Int}
+    "The terms kept as an index."
+    indexed::I
+end
+
+struct Indexed{W <: Union{Nothing, Vector{Float64}}}
+    "The parameter of each row, plus one, and 1 for a row with none."
+    at::Vector{Int}
+    weight::W
 end
 
 struct Groups
@@ -27,10 +39,61 @@ function at_rows(p::Fixed, data)
         _level(levels, data[column], column)
     end
     foreach(column -> _check_numeric(data[column], column), p.numeric)
-    names = labels(p)
+    small, columns, indexed = Any[], Int[], Any[]
+    names, last = labels(p), 0
+    for t in p.term.terms
+        here = (last + 1):(last + width(t))
+        last += width(t)
+        if _has_many_groups(t)
+            push!(indexed, _index(t, data, first(here) - 1))
+        else
+            push!(small, t)
+            append!(columns, here)
+        end
+    end
+    X = _matrix(small, names[columns], data)
+    return FixedNumbers(X, columns, Tuple(indexed))
+end
+
+# A matrix is faster for a few columns.
+_has_many_groups(t) = width(t) > 8 && _is_indexable(t)
+_is_indexable(::CategoricalTerm) = true
+_is_indexable(t::InteractionTerm) =
+    all(x -> x isa CategoricalTerm || width(x) == 1, t.terms)
+_is_indexable(t) = false
+
+function _index(t, data, before)
+    parts = t isa InteractionTerm ? t.terms : (t,)
+    at, step = ones(Int, length(first(data))), 1
+    weight = nothing
+    for part in parts
+        if part isa CategoricalTerm
+            column = _column_of_level(part)
+            level = data[part.sym]
+            for (i, l) in enumerate(level)
+                c = column[l]
+                at[i] = c == 0 || at[i] == 0 ? 0 : at[i] + (c - 1) * step
+            end
+            step *= width(part)
+        else
+            x = vec(_matrix([part], [string(part)], data))
+            weight = weight === nothing ? x : weight .* x
+        end
+    end
+    return Indexed([a == 0 ? 1 : before + a + 1 for a in at], weight)
+end
+# Dummy coding gives a level one column, or none if the others are compared
+# with it.
+_column_of_level(t::CategoricalTerm) = Dict(
+    level => something(findfirst(!iszero, t.contrasts.matrix[i, :]), 0)
+        for (i, level) in enumerate(t.contrasts.levels)
+)
+
+function _matrix(terms, names, data)
+    n = length(first(data))
     # StatsModels gives no columns when there are no rows.
-    isempty(first(data)) && return FixedNumbers(zeros(0, length(names)))
-    X = modelcols(p.term, data)
+    (n == 0 || isempty(names)) && return zeros(n, length(names))
+    X = modelcols(MatrixTerm(Tuple(terms)), data)
     eltype(X) <: Real || throw(
         ArgumentError(
             "a function in the formula gives values that are not numbers. " *
@@ -42,7 +105,7 @@ function at_rows(p::Fixed, data)
             DomainError(X[i, j], "`$(names[j])` is not finite in row $i")
         )
     end
-    return FixedNumbers(Matrix{Float64}(X))
+    return Matrix{Float64}(X)
 end
 
 function at_rows(p::Groups, data)
@@ -98,7 +161,13 @@ parameters(p::Fixed) = Parameter(length(labels(p)))
 parameters(p::Groups) =
     (σ = Parameter(; lower = 0), z = Parameter(length(p.levels)))
 
-row_effects(p::FixedNumbers, β) = p.X * β
+row_effects(p::FixedNumbers{Tuple{}}, β) = p.X * β
+function row_effects(p::FixedNumbers, β)
+    padded = vcat(zero(eltype(β)), β)
+    each = map(t -> _weighted(padded[t.at], t.weight), p.indexed)
+    isempty(p.columns) && return .+(each...)
+    return .+(p.X * β[p.columns], each...)
+end
 # Left as a broadcast, so that the sum of all terms runs as one loop.
 row_effects(p::GroupNumbers, θ) =
     Base.broadcasted(*, θ.σ, _weighted(θ.z[p.level], p.weight))

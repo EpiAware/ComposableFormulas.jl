@@ -238,3 +238,39 @@ end
     M = effects(R, people)
     @test M(θ) isa Vector
 end
+
+@testitem "terms with many groups match the columns of StatsModels" begin
+    using StatsModels
+
+    table = [
+        (; age, place, x = 0.1 * i, i) for (i, (age, place)) in
+            enumerate(Iterators.product([:a, :b, :c], string.('a':'f')))
+    ]
+    table = vcat(table..., table[1:5]...)
+    data = (
+        age = [r.age for r in table], place = [r.place for r in table],
+        x = [r.x for r in table],
+    )
+    formulas = (
+        @formula(y ~ 0 + age & place), @formula(y ~ 1 + age * place),
+        @formula(y ~ 1 + x + age & place), @formula(y ~ 0 + age & place & x),
+        @formula(y ~ 1 + place * x * age), @formula(y ~ 1 + place & sqrt(x) & age),
+    )
+    for f in formulas
+        # Sorted groups, so that StatsModels uses the same order.
+        right = FormulaTerm(ConstantTerm(0), f.rhs)
+        t = apply_schema(right, schema(f.rhs, data), StatisticalModel).rhs
+        X = modelcols(t, data)
+        β = [sin(j) for j in axes(X, 2)]
+        R = effects(f, table)
+        @test coefnames(R).fixed == coefnames(t)
+        @test !isempty(R.parts.fixed.indexed)
+        @test (@inferred R((; fixed = β))) ≈ X * β
+        @test effects(R, table[7:7])((; fixed = β)) ≈ (X * β)[7:7]
+        @test effects(R, table[1:0])((; fixed = β)) == Float64[]
+    end
+    @test_throws "not finite in row 2" effects(
+        @formula(y ~ 0 + age & place & log(x)),
+        vcat(table, [(; table[1]..., x = 0.0)])[[1; 24; 2:23]]
+    )
+end
