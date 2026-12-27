@@ -71,6 +71,7 @@ Add a method for it if each group can have a term of its own, with a row of `z` 
 
 Users can ask for a parameter of its own for each group, as in `separate = (; trend_place = :σ)`.
 To support it, give that method the keyword `separate`, a tuple of names, and return a vector from `parameters` for each of them.
+It also makes partial pooling work, as in [Settings that differ between groups](@ref separate), where your term gets the vector worked out from a formula.
 Write the keyword by its name, as `kwargs...` would accept every request without a message.
 
 ## Rows outside the term

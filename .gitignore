@@ -28,6 +28,7 @@ docs/src/tutorials/fitting.md
 docs/src/tutorials/groups.md
 docs/src/tutorials/pathway.md
 docs/src/tutorials/renewal.md
+docs/src/tutorials/separate.md
 docs/src/benchmarks/over-time.md
 docs/src/benchmarks/ad-comparison.md
 # The performance-history page's Plots.jl chart is regenerated on

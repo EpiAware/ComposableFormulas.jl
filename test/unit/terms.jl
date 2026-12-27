@@ -232,7 +232,7 @@ end
         @test length(priors(E).noise_place.σ) == 2
     end
     E = effects(f, table; separate = (; noise_place = :σ))
-    @test endswith(sprint(show, E), "; separate = (noise_place = :σ,))")
+    @test endswith(sprint(show, E), "; separate = (; noise_place = :σ))")
 
     given(f, separate) = effects(f, table; separate)
     trend = Walk(1.0)
@@ -250,4 +250,157 @@ end
     for wrong in (:σ, (; trend_place = ()), (; trend_place = "σ"))
         @test_throws "`separate = (; trend_place = :σ)`" given(walks, wrong)
     end
+end
+
+@testsnippet OwnWalks begin
+    using ComposableFormulas: ComposableFormulas, Parameter, effects, priors
+    using Distributions, StatsModels
+
+    # A walk for each group, with one `σ` or one each.
+    struct OwnWalk end
+    struct OwnWalkTerm
+        group::Symbol
+        levels::Vector
+        days::Int
+        separate::Bool
+    end
+    ComposableFormulas.read_term(
+        ::OwnWalk, columns, data, known, group; separate = ()
+    ) = OwnWalkTerm(
+        group, unique(known[group]), maximum(known[only(columns)]),
+        !isempty(separate)
+    )
+    ComposableFormulas.parameters(w::OwnWalkTerm) = (
+        σ = w.separate ? Parameter(length(w.levels); lower = 0) :
+            Parameter(; lower = 0),
+        z = Parameter(length(w.levels), w.days),
+    )
+    ComposableFormulas.at_rows(w::OwnWalkTerm, data) =
+        CartesianIndex.(Int.(indexin(data[w.group], w.levels)), data.day)
+    ComposableFormulas.row_effects(at::Vector{<:CartesianIndex}, θ) =
+        cumsum(θ.σ .* θ.z; dims = 2)[at]
+    walk = OwnWalk()
+
+    # A term without groups, for the inner formula.
+    struct Bend end
+    struct BendTerm end
+    ComposableFormulas.read_term(::Bend, columns, data, known) = BendTerm()
+    ComposableFormulas.parameters(::BendTerm) = (; height = Parameter())
+    ComposableFormulas.at_rows(::BendTerm, data) = Float64.(data.size)
+    ComposableFormulas.row_effects(x::Vector{Float64}, θ) = θ.height .* x .^ 2
+    bend = Bend()
+
+    places = [:n, :s, :e, :w]
+    region = (n = :up, s = :down, e = :up, w = :down)
+    sizes = (n = 1.0, s = 2.0, e = 0.5, w = 1.5)
+    rows(places) = [
+        (; place, day, region = region[place], size = sizes[place])
+            for day in 1:3 for place in places
+    ]
+    # Place `w` has no rows.
+    table = rows(places[1:3])
+    levels = rows(places)
+    z = [sin(i + 2j) for i in 1:4, j in 1:3]
+end
+
+@testitem "a group parameter can have a formula" setup = [OwnWalks] begin
+    f = @formula(log(R) ~ 1 + (1 | place) + (walk(day) | place))
+    inner = @formula(log(σ) ~ 1 + region + bend(size) + (1 | place))
+    separate = (; walk_place = (; σ = inner))
+    E = effects(f, table; levels, separate)
+    u, v = [0.3, -0.2, 0.5, 0.1], [0.4, 0.1, -0.6, 0.2]
+    θ = (
+        fixed = [0.2], place = (σ = 0.5, z = u),
+        walk_place = (;
+            σ = (
+                fixed = [-1.0, 0.3], bend = (; height = 0.1),
+                place = (σ = 0.7, z = v),
+            ), z,
+        ),
+    )
+    spread = [
+        exp(-1 + 0.3 * (region[p] == :down) + 0.1 * sizes[p]^2 + 0.7 * v[i])
+            for (i, p) in enumerate(places)
+    ]
+    walks = cumsum(spread .* z; dims = 2)
+    by_hand(rows) = [
+        exp(0.2 + 0.5 * u[i] + walks[i, r.day])
+            for r in rows for i in findfirst(==(r.place), places)
+    ]
+    @test (@inferred E(θ)) ≈ by_hand(table)
+    # Other rows need no columns of the inner formula.
+    few = [(; r.place, r.day) for r in levels]
+    @test effects(E, few)(θ) ≈ by_hand(few)
+    @test coefnames(E).walk_place.σ.fixed == ["(Intercept)", "region: down"]
+    @test endswith(
+        sprint(show, E), "; separate = (; walk_place = (; σ = @formula(" *
+            "log(σ) ~ 1 + region + bend(size) + (1 | place)))))"
+    )
+
+    given = effects(
+        f, table; levels, separate,
+        priors = (; walk_place = (; σ = (; fixed = Normal(-2, 1))))
+    )
+    @test mean(priors(given).walk_place.σ.fixed[1]) == -2
+    @test_throws "a prior for `walk_place.σ.intercept`" effects(
+        f, table; levels, separate,
+        priors = (; walk_place = (; σ = (; intercept = Normal())))
+    )
+    @test_throws "priors for `walk_place.σ` are a named tuple" effects(
+        f, table; levels, separate,
+        priors = (; walk_place = (; σ = Exponential(1)))
+    )
+end
+
+@testitem "places can have a spread for each region" setup = [OwnWalks] begin
+    separate = (; place = (; σ = @formula(log(σ) ~ 0 + region)))
+    E = effects(@formula(mu ~ 0 + (1 | place)), table; levels, separate)
+    u = [0.3, -0.2, 0.5, 0.1]
+    θ = (; place = (; σ = (; fixed = log.([0.5, 2.0])), z = u))
+    @test effects(E, levels[1:4])(θ) ≈ [0.5, 2.0, 0.5, 2.0] .* u
+    @test coefnames(E).place ==
+        (z = places, σ = (; fixed = ["region: up", "region: down"]))
+end
+
+@testitem "errors about formulas for parameters" setup = [OwnWalks] begin
+    f = @formula(mu ~ 1 + (1 | place) + (walk(day) | place))
+    given(formula; name = :walk_place, table = table, levels = levels) =
+        effects(
+        f, table; levels, separate = NamedTuple{(name,)}(((; σ = formula),))
+    )
+    @test_throws "Write `log(σ)` on the left" given(
+        @formula(σ ~ 1 + (1 | place))
+    )
+    @test_throws "`day` in the formula of `walk_place.σ` differs" given(
+        @formula(log(σ) ~ 1 + day)
+    )
+    @test_throws "reads `wealth`, and `levels` has no such column" given(
+        @formula(log(σ) ~ 1 + wealth)
+    )
+    @test_throws "has an effect for each `place`" given(
+        @formula(log(σ) ~ 1 + (1 | place)); name = :place
+    )
+    @test_throws "has an effect for each `place`" given(
+        @formula(log(σ) ~ 0 + place); name = :place
+    )
+    @test_throws "in both `centred` and `separate`" effects(
+        f, table; levels, centred = :place,
+        separate = (; place = (; σ = @formula(log(σ) ~ 0 + region)))
+    )
+    @test_throws "write a formula" effects(
+        f, table; levels, separate = (; walk_place = (; σ = :σ))
+    )
+
+    # A model that gives one number, whatever it is asked.
+    struct Stubborn end
+    ComposableFormulas.read_term(
+        ::Stubborn, columns, data, known, group; separate = ()
+    ) = ComposableFormulas.read_term(walk, columns, data, known, group)
+    stubborn = Stubborn()
+    @test_throws "not one number for each `place`" effects(
+        @formula(mu ~ 1 + (stubborn(day) | place)), table; levels,
+        separate = (;
+            stubborn_place = (; σ = @formula(log(σ) ~ 1 + (1 | place))),
+        )
+    )
 end

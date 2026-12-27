@@ -123,6 +123,44 @@ const WALKS = to_logdensity(
 )
 walks(x) = logdensity(WALKS, x)
 
+# A walk in each place with a `σ` of its own, given by a formula that has a term
+# of another package as well.
+struct OwnWalk end
+struct OwnWalkTerm
+    levels::Vector
+end
+ComposableFormulas.read_term(
+    ::OwnWalk, columns, data, known, group; separate = ()
+) = OwnWalkTerm(unique(known[group]))
+ComposableFormulas.parameters(w::OwnWalkTerm) = (
+    σ = Parameter(length(w.levels); lower = 0),
+    z = Parameter(length(w.levels), 4),
+)
+ComposableFormulas.at_rows(w::OwnWalkTerm, data) =
+    CartesianIndex.(Int.(indexin(data.place, w.levels)), Int.(4 .* data.week))
+struct Bend end
+struct BendTerm end
+ComposableFormulas.read_term(::Bend, columns, data, known) = BendTerm()
+ComposableFormulas.parameters(::BendTerm) = (; height = Parameter())
+ComposableFormulas.at_rows(::BendTerm, data) = Float64.(data.size)
+ComposableFormulas.row_effects(x::Vector{Float64}, θ) = θ.height .* x .^ 2
+const walk = OwnWalk()
+const bend = Bend()
+const SIZED = [
+    (; row..., size = row.place == TABLE[1].place ? 0.5 : 1.5) for row in TABLE
+]
+const POOLED = to_logdensity(
+    effects(
+        @formula(logit(p) ~ 1 + age + (walk(week) | place)), SIZED;
+        separate = (;
+            walk_place = (;
+                σ = @formula(log(σ) ~ 1 + bend(size) + (1 | place)),
+            ),
+        )
+    ), DEATHS; loglik = deaths_score
+)
+pooled(x) = logdensity(POOLED, x)
+
 "The scenarios as `(; name, f, x)`."
 function problems()
     start(n) = [0.3 * (-1)^i * i / 4 for i in 1:n]
@@ -138,6 +176,7 @@ function problems()
         (name = "posterior", f = posterior, x = abs.(start(12))),
         (name = "a term of another package", f = walks, x = abs.(start(15))),
         (name = "posterior, a centred group", f = centred, x = abs.(start(10))),
+        (name = "posterior, pooled spreads", f = pooled, x = abs.(start(20))),
         (name = "posterior, some fixed", f = partly, x = abs.(start(6))),
     ]
 end
