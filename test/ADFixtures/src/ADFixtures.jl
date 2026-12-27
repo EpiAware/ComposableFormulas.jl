@@ -94,6 +94,14 @@ const PARTLY = to_logdensity(
     ), DEATHS; loglik = deaths_score
 )
 partly(x) = logdensity(PARTLY, x)
+# A group centred on the intercept, whose prior depends on other parameters.
+const CENTRED = to_logdensity(
+    effects(
+        @formula(logit(p) ~ 1 + age + (1 | place) + (week | place)), TABLE;
+        centred = :place
+    ), DEATHS; loglik = deaths_score
+)
+centred(x) = logdensity(CENTRED, x)
 
 # A term as another package adds one: a walk in each place, with `σ` and `z`.
 struct Walk end
@@ -129,6 +137,7 @@ function problems()
         # Each `σ` is on its own scale here, at places 5 and 9, and 3.
         (name = "posterior", f = posterior, x = abs.(start(12))),
         (name = "a term of another package", f = walks, x = abs.(start(15))),
+        (name = "posterior, a centred group", f = centred, x = abs.(start(10))),
         (name = "posterior, some fixed", f = partly, x = abs.(start(6))),
     ]
 end

@@ -65,6 +65,17 @@ chain = Wren.nuts(
 
 # `to_turing` gives the same model for Turing, and `to_logdensity` a log density for any other sampler.
 #
+# With many records in each place, `centred = :place` in `effects` makes the fit much faster.
+# With 20 places and 50 records in each it was about 50 times as fast in our test.
+# The model is the same, but the chain has `place.level`, the intercept of each place, instead of `place.z`.
+# Without it, a dense mass matrix gave about 6 times as many effective samples for each second there:
+#
+# ```julia
+# warmup_stages = Wren.DynamicHMC.default_warmup_stages(; M = Symmetric)
+# ```
+#
+# With few records in each place, use neither.
+#
 # ## The effects
 #
 # `to_parameters` gives the draws of each parameter.

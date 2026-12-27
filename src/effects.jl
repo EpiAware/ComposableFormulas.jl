@@ -5,6 +5,7 @@ struct Info
     terms::NamedTuple
     priors::NamedTuple
     by::Any
+    centred::Union{Nothing, Symbol}
 end
 
 @doc raw"""
@@ -17,6 +18,8 @@ the formula:
 - `fixed`, a vector with a number for each fixed effect.
 - `place = (σ, z)` for a group `(1 | place)`, where `σ` is how much places
   differ and `z` has a number for each place.
+  With `centred = :place` it is `place = (σ, level)`, where `level` is the
+  intercept of each place.
 - the name that the user gave a term of another package, with its parameters.
 
 `coefnames(R)` says what each number in `fixed` and `z` is.
@@ -61,7 +64,7 @@ struct Effects{
 end
 
 # `table` is the one the user gave, as a single row gives a single number.
-function _effects(terms, inverse, formula, table, priors, by)
+function _effects(terms, inverse, formula, table, priors, by, centred)
     single = _is_row(table)
     data = single ? _columns(formula, [table]) : _columns(formula, table; by)
     arrangement = single ? AsNumber() : _arrangement(by, data)
@@ -70,7 +73,7 @@ function _effects(terms, inverse, formula, table, priors, by)
     return Effects(
         map(t -> at_rows(t, data), terms), _offsets(formula, data), inverse,
         ps, _held(ps, priors), arrangement,
-        Info(formula, length(first(data)), terms, priors, by)
+        Info(formula, length(first(data)), terms, priors, by, centred)
     )
 end
 

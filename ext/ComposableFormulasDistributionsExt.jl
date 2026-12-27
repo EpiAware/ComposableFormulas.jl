@@ -3,8 +3,8 @@ Gives each parameter of a formula a prior, as a Distributions.jl distribution.
 """
 module ComposableFormulasDistributionsExt
 
-using ComposableFormulas: ComposableFormulas, Effects, Parameter, _given,
-    _size_text
+using ComposableFormulas: AroundIntercept, ComposableFormulas, Effects,
+    Parameter, _given, _size_text
 using Distributions: Distribution, Normal, Uniform, Univariate,
     UnivariateDistribution, truncated
 
@@ -17,6 +17,22 @@ _priors(ps::NamedTuple{K}, given, name) where {K} = NamedTuple{K}(
 # `name` starts with a dot.
 _priors(p::Parameter, given, name) =
     _checked(p, something(given, p.prior, _default(p)), chopprefix(name, "."))
+
+# The levels of a centred group have the prior `Normal(intercept, σ)`, which is
+# not one distribution, so `nothing` stands for it.
+_priors(::Parameter{1, AroundIntercept}, ::Nothing, name) = nothing
+function _priors(
+        p::Parameter{1, AroundIntercept}, given::AbstractArray{<:Real}, name
+    )
+    _check_size(p, given, chopprefix(name, "."))
+    return given
+end
+_priors(::Parameter{1, AroundIntercept}, given, name) = throw(
+    ArgumentError(
+        "`$(chopprefix(name, "."))` has the prior `Normal(intercept, σ)`. " *
+            "Give priors for the intercept, in `fixed`, and for `σ`"
+    )
+)
 
 # The default for each range, on the scale of the link.
 function _default(p::Parameter)

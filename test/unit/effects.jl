@@ -363,3 +363,32 @@ end
     @test sprint(show, given(@formula(mu ~ 1 + (x > 2)))) ==
         "effects(@formula(mu ~ 1 + (x > 2)), 6 rows)"
 end
+
+@testitem "a centred group has the intercept of each place" begin
+    using ComposableFormulas: effects
+    using StatsModels
+
+    table = [
+        (; age, place, x = 0.1i) for (i, (age, place)) in
+            enumerate(Iterators.product([:a, :b], [:n, :s, :e]))
+    ]
+    f = @formula(log(R) ~ 1 + age + (1 | place) + (x | place))
+    plain = effects(f, vec(table))
+    E = effects(f, vec(table); centred = :place)
+    slopes = (σ = 0.2, z = [0.3, 0.1, -0.4])
+    z = [0.5, -1.0, 0.2]
+    θ = (fixed = [0.7, 0.3], place = (; σ = 0.6, z), x_place = slopes)
+    level = 0.7 .+ 0.6 .* z
+    centred = (; θ..., place = (; σ = 0.6, level))
+    @test (@inferred E(centred)) ≈ plain(θ)
+    @test effects(E, table[3])(centred) ≈ plain(θ)[3]
+    @test coefnames(E) == coefnames(plain)
+    @test endswith(sprint(show, E), "6 rows; centred = :place)")
+    @test_throws "level = [3 numbers]" E(θ)
+
+    given(f; centred = :place) = effects(f, vec(table); centred)
+    @test_throws "needs an intercept" given(@formula(mu ~ 0 + x + (1 | place)))
+    @test_throws "cannot be centred" given(@formula(mu ~ 1 + (x | place)))
+    @test_throws "needs the term `(1 | age)`" given(f; centred = :age)
+    @test_throws "only one group" given(f; centred = (:place, :age))
+end

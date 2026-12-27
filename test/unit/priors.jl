@@ -134,3 +134,61 @@ end
     flags = `--startup-file=no --project=$(Base.active_project())`
     @test success(pipeline(`$(Base.julia_cmd()) $flags -e $script`; stderr))
 end
+
+@testitem "a centred group is the same model" setup = [Fitting] begin
+    using StableRNGs: StableRNG
+    using Statistics: mean, std
+    using Turing: DynamicPPL
+    using Wren: Wren
+    using ForwardDiff: ForwardDiff
+
+    # Place 9 has no rows.
+    levels = [(; age, place) for place in 1:9 for age in (:child, :adult, :old)]
+    plain = effects(formula, people; levels)
+    E = effects(formula, people; levels, centred = :place)
+    deaths = rand.(StableRNG(1), died.(effects(formula, people)(truth)))
+    density(E) = to_logdensity(E, deaths; loglik = score)
+    a, σ, z = truth.fixed[1], truth.place.σ, [truth.place.z; 0.5]
+    # The densities differ by the change of variables, `σ` for each place.
+    @test logdensity(density(E), [truth.fixed; σ; a .+ σ .* z]) ≈
+        logdensity(density(plain), [truth.fixed; σ; z]) - 9 * log(σ)
+    @test logdensity(density(E), [truth.fixed; -σ; a .+ σ .* z]) == -Inf
+
+    @test priors(E).place.level === nothing
+    held = effects(
+        formula, people; levels, centred = :place,
+        priors = (; place = (; level = a .+ σ .* z))
+    )
+    # Levels held fixed still say something about `σ` and the intercept.
+    @test logdensity(density(held), [truth.fixed; σ]) ≈
+        logdensity(density(E), [truth.fixed; σ; a .+ σ .* z])
+    @test_throws "has the prior `Normal(intercept, σ)`" priors(
+        effects(
+            formula, people; centred = :place,
+            priors = (; place = (; level = Normal()))
+        )
+    )
+
+    fit(E) = Wren.nuts(
+        StableRNG(2), to_wren(E, deaths; loglik = score), 2000, 1;
+        adtype = Wren.AutoForwardDiff(), progress = false
+    )
+    chain = fit(E)
+    found = to_parameters(E, chain)
+    level = reduce(hcat, found[Symbol("place.level")])
+    intercept = first.(found.fixed)
+    spread = found[Symbol("place.σ")]
+    @test all(abs.(mean(level[1:8, :]; dims = 2) .- (a .+ σ .* z[1:8])) .< 0.4)
+    # The level of place 9 comes from the prior.
+    unseen = (level[9, :] .- intercept) ./ spread
+    @test abs(mean(unseen)) < 0.15
+    @test abs(std(unseen) - 1) < 0.15
+    rows = from_inference(effects(E, levels), chain; each = true)
+    @test length(rows) == 2000 && length(first(rows)) == 27
+    @test mean(rows)[1:24] ≈ mean(from_inference(E, chain; each = true))
+
+    θ = (fixed = truth.fixed, place = (; σ, level = a .+ σ .* z))
+    @test DynamicPPL.logjoint(
+        to_turing(E, deaths; loglik = score), (; d = θ)
+    ) ≈ logdensity(density(E), [truth.fixed; σ; a .+ σ .* z]) rtol = 1.0e-10
+end
