@@ -10,43 +10,43 @@
 @testitem "ForwardDiff gradients (marginal)" tags = [:ad, :forwarddiff] setup = [ADHelpers, FreshProcess] begin
     test_working_backend("ForwardDiff")
     @test FreshProcess.gradient_is_right("AutoForwardDiff()")
-    @test FreshProcess.partial_gradient_is_right("AutoForwardDiff()")
+    @test FreshProcess.part_is_right("AutoForwardDiff()")
 end
 
 @testitem "ReverseDiff (tape) gradients (marginal)" tags = [:ad, :reversediff] setup = [ADHelpers, FreshProcess] begin
     test_working_backend("ReverseDiff (tape)")
     @test FreshProcess.gradient_is_right("AutoReverseDiff()")
-    @test FreshProcess.partial_gradient_is_right("AutoReverseDiff()")
+    @test FreshProcess.part_is_right("AutoReverseDiff()")
 end
 
 @testitem "ReverseDiff (compiled) gradients (marginal)" tags = [:ad, :reversediff_compiled] setup = [ADHelpers, FreshProcess] begin
     test_working_backend("ReverseDiff (compiled)")
     @test FreshProcess.gradient_is_right("AutoReverseDiff(; compile = true)")
-    @test FreshProcess.partial_gradient_is_right("AutoReverseDiff(; compile = true)")
+    @test FreshProcess.part_is_right("AutoReverseDiff(; compile = true)")
 end
 
 @testitem "Enzyme forward gradients (marginal)" tags = [:ad, :enzyme, :enzyme_forward] setup = [ADHelpers, FreshProcess] begin
     test_working_backend("Enzyme forward")
     @test FreshProcess.gradient_is_right("AutoEnzyme(; mode = Enzyme.Forward)")
-    @test FreshProcess.partial_gradient_is_right("AutoEnzyme(; mode = Enzyme.Forward)")
+    @test FreshProcess.part_is_right("AutoEnzyme(; mode = Enzyme.Forward)")
 end
 
 @testitem "Enzyme reverse gradients (marginal)" tags = [:ad, :enzyme, :enzyme_reverse] setup = [ADHelpers, FreshProcess] begin
     test_working_backend("Enzyme reverse")
     @test FreshProcess.gradient_is_right("AutoEnzyme(; mode = Enzyme.Reverse)")
-    @test FreshProcess.partial_gradient_is_right("AutoEnzyme(; mode = Enzyme.Reverse)")
+    @test FreshProcess.part_is_right("AutoEnzyme(; mode = Enzyme.Reverse)")
 end
 
 @testitem "Mooncake reverse gradients (marginal)" tags = [:ad, :mooncake, :mooncake_reverse] setup = [ADHelpers, FreshProcess] begin
     test_working_backend("Mooncake reverse")
     @test FreshProcess.gradient_is_right("AutoMooncake()")
-    @test FreshProcess.partial_gradient_is_right("AutoMooncake()")
+    @test FreshProcess.part_is_right("AutoMooncake()")
 end
 
 @testitem "Mooncake forward gradients (marginal)" tags = [:ad, :mooncake, :mooncake_forward] setup = [ADHelpers, FreshProcess] begin
     test_working_backend("Mooncake forward")
     @test FreshProcess.gradient_is_right("AutoMooncakeForward()")
-    @test FreshProcess.partial_gradient_is_right("AutoMooncakeForward()")
+    @test FreshProcess.part_is_right("AutoMooncakeForward()")
 end
 
 # A sampler records one tape and replays it at new values, which the scenarios
@@ -112,7 +112,8 @@ end
         try
             right(loss, backend)
         catch e
-            e isa Union{ArgumentError, Enzyme.Compiler.EnzymeError} || rethrow()
+            refusal = Union{ArgumentError, Enzyme.Compiler.EnzymeError}
+            e isa refusal || rethrow()
             true
         end
     end
@@ -128,22 +129,23 @@ end
     end
 
     # Only some parameters are estimated.
-    function partial_gradient_is_right(backend)
+    function part_is_right(backend)
         check = occursin("Enzyme", backend) ? "right_or_refused" : "right"
         script = SETUP * """
-            using Distributions, DistributionsInference
-            σ, z, fixed = 0.3, [0.5, -0.4], [0.2, -0.1, 0.3]
-            for loss in (
-                    x -> sum(R((fixed = x[1:3], place = (σ = 0.3, z = z)))),
-                    x -> sum(R((fixed = x[1:3], place = (σ = σ, z = x[5:6])))),
-                    x -> sum(R((fixed = fixed, place = (σ = exp(x[4]), z = x[5:6])))),
-                )
-                $check(loss, $backend) || exit(1)
-            end
-            held = effects(formula, people; priors = (; place = (σ = σ, z = z)))
-            only_fixed(x) = sum(DistributionsInference.reconstruct_rows(held, x[1:3]))
-            right(only_fixed, $backend) || exit(1)
-            """
+                using Distributions, DistributionsInference
+                σ, z, fixed = 0.3, [0.5, -0.4], [0.2, -0.1, 0.3]
+                for loss in (
+                        x -> sum(R((fixed = x[1:3], place = (σ = 0.3, z = z)))),
+                        x -> sum(R((fixed = x[1:3], place = (σ = σ, z = x[5:6])))),
+                        x -> sum(R((; fixed, place = (σ = exp(x[4]), z = x[5:6])))),
+                    )
+                    $check(loss, $backend) || exit(1)
+                end
+                held = effects(formula, people; priors = (; place = (σ = σ, z = z)))
+                rows = DistributionsInference.reconstruct_rows
+            only_fixed(x) = sum(rows(held, x[1:3]))
+                right(only_fixed, $backend) || exit(1)
+                """
         return _succeeds(script)
     end
 
