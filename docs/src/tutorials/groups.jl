@@ -5,7 +5,7 @@
 #
 # ## A table and a formula
 #
-# Each row of the table is one age in one place, and the formula gives a number for each row.
+# Each row of the table is an age and a place, and the formula gives a number for each row.
 # Any Tables.jl table works, such as a `DataFrame`.
 
 using ComposableFormulas: effects

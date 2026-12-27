@@ -21,6 +21,9 @@ the formula:
 
 `coefnames(R)` says what each number in `fixed` and `z` is.
 
+The fields are internal: `parts`, `inverse`, `parameters`, `held`,
+`arrangement` and `info`.
+
 # Examples
 
 ```jldoctest
