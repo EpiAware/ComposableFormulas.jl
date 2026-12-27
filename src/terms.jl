@@ -133,8 +133,8 @@ function read_term(model, columns, data, known, group; separate = ())
         part === nothing && return nothing
         throw(
             ArgumentError(
-                "a term of type $(typeof(model)) does not support `separate`, " *
-                    "so `$group` cannot have parameters of its own in it"
+                "a term of type $(typeof(model)) does not support " *
+                    "`separate`, so each `$group` has the same parameters"
             )
         )
     end
