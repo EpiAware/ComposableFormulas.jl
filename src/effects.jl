@@ -13,8 +13,9 @@ function from parameters to one number for each row.
 
 `coefnames(R)` names the parameters.
 It holds the `parts` of the formula as numbers, the `inverse` of the link, the
-size and range of the `parameters`, those `held` fixed in a fit, the `arrangement` of the numbers, and in
-`info` the formula, names and priors it was built from.
+size and range of the `parameters`, those `held` fixed in a fit, the
+`arrangement` of the numbers, and in `info` the formula, names and priors it
+was built from.
 
 # Examples
 

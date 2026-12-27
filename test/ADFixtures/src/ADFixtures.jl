@@ -58,6 +58,15 @@ function risk(x)
     return sum(@. DEATHS * log(p) + (10 - DEATHS) * log(1 - p))
 end
 line(x) = sum(abs2, LINE((; fixed = x)))
+# Terms with many groups: one for each pair, and a slope for each pair.
+const PAIRS = [
+    (; row..., pair = Symbol(row.place, row.age, i)) for (i, row) in
+        enumerate(TABLE[1:20])
+]
+const MANY = effects(@formula(mu ~ 1 + pair + pair & week), PAIRS)
+many(x) = sum(abs2, MANY((; fixed = x)))
+const SLOPES = effects(@formula(mu ~ 0 + pair & week), PAIRS)
+slopes(x) = sum(abs2, SLOPES((; fixed = x)))
 # A matrix over two columns, from rows in another order.
 const BY_WEEK = effects(
     @formula(mu ~ 1 + age + week), TABLE[mod1.(5 .* eachindex(TABLE), 24)];
@@ -106,6 +115,8 @@ function problems()
     return [
         (name = "log link, a group", f = reproduction, x = start(6)),
         (name = "logit link, slopes by group", f = risk, x = start(12)),
+        (name = "many groups", f = many, x = start(40)),
+        (name = "many groups alone", f = slopes, x = start(20)),
         (name = "fixed effects alone", f = line, x = start(2)),
         (name = "an array by week", f = by_week, x = start(3)),
         # Each `σ` is on its own scale here, at places 5 and 9, and 3.

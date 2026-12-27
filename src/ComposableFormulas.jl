@@ -22,9 +22,9 @@ module ComposableFormulas
 using Dates: TimeType
 using InverseFunctions: NoInverse, inverse
 using LogExpFunctions: logit
-using StatsModels: ConstantTerm, DummyCoding, FormulaTerm, FunctionTerm,
-    InteractionTerm, StatisticalModel, StatsModels, Term, apply_schema,
-    coefnames, modelcols, schema, terms, @formula
+using StatsModels: CategoricalTerm, ConstantTerm, DummyCoding, FormulaTerm,
+    FunctionTerm, InteractionTerm, MatrixTerm, StatisticalModel, StatsModels,
+    Term, apply_schema, coefnames, modelcols, schema, terms, width, @formula
 using Tables: Tables
 using PrecompileTools: @compile_workload, @setup_workload
 using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS,
