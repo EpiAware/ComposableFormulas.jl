@@ -36,6 +36,7 @@ pages = [
         "From a formula to infections" => "tutorials/renewal.md",
     ],
     "How-to guides" => [
+        "If you know brms or lme4" => "how-to/brms.md",
         "Add a term from your own package" => "how-to/new-term.md",
     ],
     "Reference" => [

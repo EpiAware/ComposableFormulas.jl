@@ -13,6 +13,7 @@ The right side is a sum of terms:
 - `1 + age + week`, `age & week` and `age * week` are fixed effects as in
   StatsModels.jl, with one vector of parameters, `fixed`.
   There is an intercept unless the formula has `0 +`.
+  A function, as in `log(week)`, gets one row at a time.
 - `(1 | place)` is an effect for each place, `σ * z`, with the parameters
   `place = (σ, z)`.
   With a standard normal prior on `z` the places are similar to each other,
@@ -217,6 +218,7 @@ function _offset(t, data)
     length(t.args) == 1 || throw(
         ArgumentError("`$(t.exorig)` needs one column, or one function of it")
     )
+    _check_by_row(t)
     n = length(first(data))
     x = n == 0 ? Float64[] : _numbers(only(t.args), data, n)
     eltype(x) <: Real || throw(
@@ -256,6 +258,7 @@ _argument(t) = t
 function _fixed(plain, known)
     isempty(plain) && push!(plain, ConstantTerm(1))
     foreach(_check_interaction, plain)
+    foreach(t -> _check_arithmetic(t, known), plain)
     columns = _group_columns(plain)
     levels = Dict{Symbol, Vector}()
     numeric = Symbol[]
@@ -321,6 +324,65 @@ function _check_interaction(t::InteractionTerm)
     )
     return nothing
 end
+# These change the terms of a formula in R and brms, and are arithmetic on the
+# columns here.
+_check_arithmetic(t, known) = nothing
+_check_arithmetic(t::InteractionTerm, known) =
+    foreach(x -> _check_arithmetic(x, known), t.terms)
+function _check_arithmetic(t::FunctionTerm, known)
+    _check_by_row(t)
+    t.f === (:) && throw(
+        ArgumentError(
+            "`$(t.exorig)` is not an interaction. Write one as `age & place`"
+        )
+    )
+    t.f === (/) && any(x -> _is_text(x, known), t.args) && throw(
+        ArgumentError(
+            "`$(t.exorig)` divides, and needs columns of numbers. For the " *
+                "effect of `place` in each `age` write `age + age & place`"
+        )
+    )
+    first_is_sum = _is_sum(first(t.args))
+    if t.f === (-) && length(t.args) == 2 &&
+            (first_is_sum || _is_one(last(t.args)))
+        throw(
+            ArgumentError(
+                "`$(t.exorig)` does not take a term out of the formula. For " *
+                    "no intercept start with `0 +`, and leave out any other " *
+                    "term. To subtract from a column write `(week - 5)` in " *
+                    "brackets, or add the result to the table"
+            )
+        )
+    end
+    t.f === (^) && first_is_sum && throw(
+        ArgumentError(
+            "`$(t.exorig)` does not give interactions. Write them as " *
+                "`x * week`, or add the power to the table as a column"
+        )
+    )
+    return nothing
+end
+_is_sum(t) = t isa FunctionTerm && t.f in (+, -) && length(t.args) > 1
+_is_text(t, known) = t isa Term && !(eltype(known[t.sym]) <: Real)
+_is_one(t) = t isa ConstantTerm && t.n == 1
+
+# A function in a formula gets one row at a time, so the mean of a column would
+# be the column itself.
+const _WHOLE_COLUMN = (
+    mean, median, std, var, sum, prod, maximum, minimum, extrema, cumsum,
+    cumprod, length,
+)
+_check_by_row(t) = nothing
+function _check_by_row(t::FunctionTerm)
+    any(f -> f === t.f, _WHOLE_COLUMN) && throw(
+        ArgumentError(
+            "`$(t.exorig)` in a formula works on one row at a time, and not " *
+                "on the whole column. Add the result to the table as a column"
+        )
+    )
+    return foreach(_check_by_row, t.args)
+end
+
 # Whether another package has a method for the function in a term.
 _is_model(t) = false
 _is_model(t::FunctionTerm) =

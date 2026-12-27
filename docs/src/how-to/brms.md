@@ -1,0 +1,36 @@
+# [If you know brms or lme4](@id brms)
+
+This page is for people who write formulas in R, and lists what to write here.
+See [Effects of groups](@ref groups) for what each term means.
+
+## Formulas
+
+| In R | Here |
+|:--|:--|
+| `1 + age`, `0 + age`, `age * place` | The same |
+| `age - 1` | `0 + age` |
+| `age:place` | `age & place` |
+| `age / place` | `age + age & place`, as `x / week` divides one column by the other |
+| `(x + week)^2` | `x * week` |
+| `I(x^2)` | `x^2` |
+| `factor(year)` | A column of text or symbols in the table |
+| `scale(x)`, `x - mean(x)` | A column in the table, as a function gets one row at a time |
+| `offset(log(population))` | The same, after `using ComposableFormulas: offset` |
+| `s(x)`, `poly(x, 2)`, `gp(x)` | Not available, but [a package can add a term](@ref new-term) |
+
+## Groups
+
+| In R | Here |
+|:--|:--|
+| `(1 \| place)` | The same |
+| `(0 + x \| place)` | `(x \| place)`, which has no intercept for each place |
+| `(1 + x \| place)` | `(1 \| place) + (x \| place)`, two independent terms with no correlation |
+| `(1 + x \|\| place)` | `(1 \| place) + (x \| place)` |
+| `(1 \| place:age)` | `(1 \| pair)`, with a column `pair` that joins the two |
+
+## Around the formula
+
+- The left side names the number that the formula gives, not a column of data, and its function is the link.
+- Data and weights go in the likelihood, as in [Fitting a formula](@ref fitting).
+- Priors go in `priors`, by the name of the parameter, as in `priors = (; fixed = Normal(0, 0.5))`.
+- `coefnames` says what each parameter is.

@@ -332,3 +332,34 @@ end
         @formula(mu ~ 0 + offset(population)), table
     )
 end
+
+@testitem "arithmetic that means something else in R is an error" begin
+    using ComposableFormulas: effects, offset
+    using Statistics: mean
+    using StatsModels
+
+    table = [(; x = 0.5i, week = i, age = isodd(i) ? :a : :b) for i in 1:6]
+    given(f) = effects(f, table)
+    @test_throws "start with `0 +`" given(@formula(mu ~ x - 1))
+    @test_throws "start with `0 +`" given(@formula(mu ~ age - 1))
+    @test_throws "`(1 + x) - x`" given(@formula(mu ~ 1 + x - x))
+    @test_throws "`(1 + age) - x`" given(@formula(mu ~ 1 + age - x))
+    @test_throws "does not give interactions" given(@formula(mu ~ (x + week)^2))
+    pair = "Write one as `age & place`"
+    @test_throws pair given(@formula(mu ~ age:x))
+    @test_throws pair given(@formula(mu ~ ((1 | age):x)))
+    @test_throws "write `age + age & place`" given(@formula(mu ~ 1 + age / x))
+    one_row = "one row at a time"
+    @test_throws one_row given(@formula(mu ~ 1 + mean(x)))
+    @test_throws one_row given(@formula(mu ~ 1 + log(x / maximum(x))))
+    @test_throws one_row given(@formula(mu ~ 1 + age & (x - mean(x))))
+    @test_throws one_row given(@formula(mu ~ 1 + offset(log(x / sum(x)))))
+
+    # Arithmetic on a column stays.
+    θ = (; fixed = [1.0, 2.0])
+    @test given(@formula(mu ~ 1 + (week - 5)))(θ) == 1 .+ 2 .* ((1:6) .- 5)
+    @test given(@formula(mu ~ 1 + x^2))(θ) == 1 .+ 2 .* (0.5 .* (1:6)) .^ 2
+    @test given(@formula(mu ~ -1 + x))((; fixed = [2.0])) == 1:6
+    @test sprint(show, given(@formula(mu ~ 1 + (x > 2)))) ==
+        "effects(@formula(mu ~ 1 + (x > 2)), 6 rows)"
+end
