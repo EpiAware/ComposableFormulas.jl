@@ -51,6 +51,7 @@ draw(
     facet = (; linkyaxes = :none), figure = (; size = (700, 500))
 )
 
-# Infections in each place peak a little after its R falls below 1.
+# R in the South falls below 1 after about 44 days, and infections there stop growing at about the same time.
+# In the North R stays above 1, and infections keep growing.
 #
 # To estimate the effects from data, put the renewal inside the likelihood of [a fit](@ref fitting), which gets the same matrix.
