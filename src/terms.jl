@@ -54,6 +54,7 @@ end
 @doc raw"""
     read_term(model, columns, data, known)
     read_term(model, columns, data, known, group)
+    read_term(model, columns, data, known, group; separate)
 
 Read the term `model(week)` of a formula, or `(model(week) | place)`, and
 return an object that describes it.
@@ -82,6 +83,12 @@ more.
   table, such as days to come.
   It is the same as `data` if `effects` was given no `levels`.
 - `group`: the name of the column after `|`.
+
+# Keyword Arguments
+- `separate`: a tuple with the names of the parameters that each group has its
+  own of, from `separate` in `effects`.
+  It is given only if the user asks for it, and a method without this keyword
+  is an error then.
 
 # Examples
 

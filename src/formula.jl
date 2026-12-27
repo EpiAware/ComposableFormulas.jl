@@ -71,6 +71,10 @@ vector.
   The model is the same, and a fit is much faster if each place has many
   records.
   With few records it can be slower.
+- `separate`: parameters that differ between groups, for a model of another
+  package that supports it.
+  With `(trend(week) | place)`, `separate = (; trend_place = :σ)` gives each
+  place its own `σ`, and a tuple of names does so for several parameters.
 
 # Examples
 
@@ -126,7 +130,7 @@ effects(R, (; age = :adult))((; fixed = [0.0, log(2)]))
 """
 function effects(
         formula::FormulaTerm, table; levels = table, priors = (;), by = nothing,
-        centred = nothing
+        centred = nothing, separate = (;)
     )
     inverse = _inverse_link(formula.lhs)
     rhs = formula.rhs isa Tuple ? collect(Any, formula.rhs) : Any[formula.rhs]
@@ -134,7 +138,8 @@ function effects(
     known = levels === table ? data :
         merge(data, _columns(formula, levels; required = false))
     filter!(!_is_offset, rhs)
-    own = map(t -> _own_term(t, data, known), rhs)
+    apart = _separate(separate)
+    own = map(t -> _own_term(t, data, known, apart), rhs)
     fixed = _fixed(rhs[own .=== nothing], known)
     parts = Pair{Symbol, Any}[]
     fixed === nothing || push!(parts, :fixed => fixed)
@@ -148,14 +153,51 @@ function effects(
         push!(parts, name => part)
     end
     isempty(parts) && throw(ArgumentError("the formula has no effects"))
+    _check_separate(apart, first.(parts))
     terms = _centre(NamedTuple(parts), centred)
-    return _effects(terms, inverse, formula, table, priors, by, centred)
+    return _effects(
+        terms, inverse, formula, table, priors, by, centred, separate
+    )
 end
 
 function effects(E::Effects, table)
-    (; formula, terms, priors, by, centred) = E.info
-    return _effects(terms, E.inverse, formula, table, priors, by, centred)
+    (; formula, terms, priors, by, centred, separate) = E.info
+    return _effects(
+        terms, E.inverse, formula, table, priors, by, centred, separate
+    )
 end
+
+# The parameters to give each group its own of, as a tuple for each term.
+_separate(separate::NamedTuple) = map(_names, separate)
+_separate(separate) = _throw_separate()
+_names(name::Symbol) = (name,)
+_names(names::Tuple{Symbol, Vararg{Symbol}}) = names
+_names(names) = _throw_separate()
+_throw_separate() = throw(
+    ArgumentError(
+        "`separate` has the name of a term and its parameters, as in " *
+            "`separate = (; trend_place = :σ)`, or `(:σ, :ρ)` for several"
+    )
+)
+function _check_separate(separate, names)
+    i = findfirst(!in(names), collect(keys(separate)))
+    i === nothing || throw(
+        ArgumentError(
+            "`separate` names the term `$(keys(separate)[i])`, and the " *
+                "formula has " * _list(names)
+        )
+    )
+    for name in keys(separate)
+        name === :fixed && _throw_inseparable(name)
+    end
+    return nothing
+end
+_throw_inseparable(name) = throw(
+    ArgumentError(
+        "the term `$name` cannot have a parameter for each group. `separate` " *
+            "is for a model of another package, as in `(trend(week) | place)`"
+    )
+)
 
 # The parts with one group centred on the intercept.
 _centre(parts, ::Nothing) = parts
@@ -278,17 +320,41 @@ _is_group(t) = t isa FunctionTerm && t.f === (|)
 
 # The name and the part of a term with parameters of its own, or `nothing` for
 # one that belongs to the fixed effects.
-_own_term(t, data, known) = nothing
-_own_term(t::FunctionTerm, data, known) = _is_group(t) ?
-    _groups(t, data, known) : _model_term(t, data, known, nothing)
+_own_term(t, data, known, separate) = nothing
+_own_term(t::FunctionTerm, data, known, separate) = _is_group(t) ?
+    _groups(t, data, known, separate) :
+    _model_term(t, data, known, nothing, separate)
 
-function _model_term(t::FunctionTerm, data, known, group)
+function _model_term(t::FunctionTerm, data, known, group, separate)
     columns = Tuple(map(_argument, t.args))
+    model = Symbol(first(t.exorig.args))
+    name = group === nothing ? model : Symbol(model, "_", group)
     part = group === nothing ? read_term(t.f, columns, data, known) :
-        read_term(t.f, columns, data, known, group)
+        _group_term(t, columns, data, known, group, get(separate, name, ()))
     part === nothing && return nothing
-    name = Symbol(first(t.exorig.args))
-    return (group === nothing ? name : Symbol(name, "_", group)) => part
+    group === nothing && haskey(separate, name) && throw(
+        ArgumentError(
+            "`$(t.exorig)` has no groups, so `separate` cannot give each one " *
+                "its own parameter. Write `($(t.exorig) | group)`"
+        )
+    )
+    return name => part
+end
+_group_term(t, columns, data, known, group, ::Tuple{}) =
+    read_term(t.f, columns, data, known, group)
+function _group_term(t, columns, data, known, group, separate)
+    types = typeof((t.f, columns, data, known, group))
+    hasmethod(read_term, types, (:separate,)) &&
+        return read_term(t.f, columns, data, known, group; separate)
+    # This has its own error for a model that cannot have groups.
+    part = read_term(t.f, columns, data, known, group)
+    part === nothing && return nothing
+    throw(
+        ArgumentError(
+            "`($(t.exorig) | $group)` cannot have a parameter for each " *
+                "`$group`, as its model does not support `separate`"
+        )
+    )
 end
 _argument(t::Term) = t.sym
 _argument(t::ConstantTerm) = t.n
@@ -429,7 +495,7 @@ _is_model(t::FunctionTerm) =
     which(read_term, Tuple{typeof(t.f), Tuple, NamedTuple, NamedTuple}) !==
     which(read_term, Tuple{Any, Any, Any, Any})
 
-function _groups(t::FunctionTerm, data, known)
+function _groups(t::FunctionTerm, data, known, separate)
     slope, group = t.args
     group isa Term || throw(
         ArgumentError(
@@ -438,10 +504,11 @@ function _groups(t::FunctionTerm, data, known)
         )
     )
     if slope isa FunctionTerm
-        term = _model_term(slope, data, known, group.sym)
+        term = _model_term(slope, data, known, group.sym, separate)
         return term === nothing ? _throw_slope(group.sym, t) : term
     end
     name, x = _slope(slope, group.sym, t)
+    haskey(separate, name) && _throw_inseparable(name)
     return name => Groups(x, group.sym, unique(known[group.sym]))
 end
 

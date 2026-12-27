@@ -1,11 +1,12 @@
 # Effects print as the call that builds them, on one line.
 function Base.show(io::IO, E::Effects)
-    (; formula, rows, by, centred) = E.info
+    (; formula, rows, by, centred, separate) = E.info
     unit = rows == 1 ? "row" : "rows"
     print(io, "effects(@formula(", _text(formula), "), $rows $unit")
     options = String[]
     by === nothing || push!(options, "by = $by")
     centred === nothing || push!(options, "centred = :$centred")
+    isempty(separate) || push!(options, "separate = $separate")
     isempty(options) || print(io, "; ", join(options, ", "))
     return print(io, ")")
 end
