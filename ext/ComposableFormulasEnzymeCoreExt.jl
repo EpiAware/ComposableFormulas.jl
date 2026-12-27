@@ -8,15 +8,22 @@ using ComposableFormulas: _refuse_own_derivative
 using EnzymeCore: Annotation, BatchDuplicated, Const, Duplicated, EnzymeRules
 
 function EnzymeRules.forward(
-        ::EnzymeRules.FwdConfig, ::Const{typeof(_refuse_own_derivative)},
-        ::Type{<:Annotation}, x::Annotation
+        config::EnzymeRules.FwdConfig,
+        ::Const{typeof(_refuse_own_derivative)}, ::Type{<:Annotation},
+        x::Annotation
     )
+    # With runtime activity this is how Enzyme marks an array as constant, and
+    # the gradient is right. A number has no such mark, and is still wrong.
+    x.val isa AbstractArray && EnzymeRules.runtime_activity(config) &&
+        return nothing
     _own_derivative(x) && throw(
         ArgumentError(
             "Enzyme has taken a parameter that is not being estimated for " *
                 "its own derivative, so the gradient would be wrong. This " *
                 "happens to a global variable among the parameters. Make it " *
-                "`const`, or hold it fixed with `priors` in `effects`"
+                "`const`, or hold it fixed with `priors` in `effects`. A " *
+                "`σ` that is `exp` of a sum of every estimated number looks " *
+                "the same, and is refused too"
         )
     )
     return nothing
