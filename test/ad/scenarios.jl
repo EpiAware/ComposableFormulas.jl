@@ -69,6 +69,30 @@ end
     end
 end
 
+# A sampler also builds one Mooncake rule and calls it at new values.
+@testitem "A Mooncake rule works at other values" tags =
+    [:ad, :mooncake, :mooncake_reverse] begin
+    using ADFixtures: problems
+    using ComposableFormulas: _plus
+    using ForwardDiff, Mooncake
+    using Random: Xoshiro
+
+    for (; f, x) in problems()
+        rule = Mooncake.build_rrule(f, x)
+        for values in (x, x ./ 3, 2 .* x)
+            _, (_, gradient) = Mooncake.value_and_gradient!!(rule, f, values)
+            @test gradient ≈ ForwardDiff.gradient(f, values)
+        end
+    end
+    for weight in (nothing, [0.3, -1.0, 2.0, 0.5])
+        Mooncake.TestUtils.test_rule(
+            Xoshiro(1), _plus, [0.1, 2.0, -0.4, 0.3], [0.0, 1.2, -0.7],
+            [1, 3, 2, 3], weight;
+            is_primitive = true, mode = Mooncake.ReverseMode
+        )
+    end
+end
+
 # Enzyme cannot prove that a function which holds a matrix leaves it unchanged,
 # so it needs to be told, as for the same model written with arrays.
 @testitem "Effects held by a function" tags =
