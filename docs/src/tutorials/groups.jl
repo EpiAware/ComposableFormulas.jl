@@ -44,7 +44,7 @@ bars(@transform(people, :R = R((; fixed))))
 #
 # `(1 | place)` gives each place its own effect, `σ * z`.
 # `z` has a number for each place, and `σ` is how much places differ.
-# In a fit `z` has a standard normal prior, which makes places similar to each other, and `σ` is learnt from the data.
+# In a [fit](@ref fitting) `z` has a standard normal prior, which makes places similar to each other, and `σ` is learnt from the data.
 
 R = effects(@formula(log(R) ~ 1 + age + (1 | place)), people)
 z = [-1.0, 0.5, 1.5, 0.0]

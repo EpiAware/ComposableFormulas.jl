@@ -12,6 +12,8 @@ using DifferentiationInterface: DifferentiationInterface
 import DifferentiationInterfaceTest as DIT
 import ForwardDiff, ReverseDiff, Enzyme, Mooncake
 using ComposableFormulas: effects, logit
+using Distributions: Binomial, logpdf
+using DistributionsInference: logdensity, to_logdensity
 using StatsModels: @formula
 
 export scenarios, backends, broken_scenario_names,
@@ -57,6 +59,21 @@ function risk(x)
 end
 line(x) = sum(abs2, LINE((; fixed = x)))
 
+# A whole posterior, as a sampler sees it, with every parameter estimated and
+# then with some held at a number.
+deaths_score(p, deaths) = sum(logpdf.(Binomial.(10, p), deaths))
+const POSTERIOR = to_logdensity(RISK, DEATHS; loglik = deaths_score)
+posterior(x) = logdensity(POSTERIOR, x)
+const PARTLY = to_logdensity(
+    effects(
+        @formula(logit(p) ~ 1 + age + (1 | place) + (week | place)), TABLE;
+        priors = (
+            place = (; z = [0.5, -0.2, 0.1]), week_place = (; σ = 0.3),
+        )
+    ), DEATHS; loglik = deaths_score
+)
+partly(x) = logdensity(PARTLY, x)
+
 "The scenarios as `(; name, f, x)`."
 function problems()
     start(n) = [0.3 * (-1)^i * i / 4 for i in 1:n]
@@ -64,6 +81,9 @@ function problems()
         (name = "log link, a group", f = reproduction, x = start(6)),
         (name = "logit link, slopes by group", f = risk, x = start(12)),
         (name = "fixed effects alone", f = line, x = start(2)),
+        # Each `σ` is on its own scale here, at places 5 and 9, and 3.
+        (name = "posterior", f = posterior, x = abs.(start(12))),
+        (name = "posterior, some fixed", f = partly, x = abs.(start(6))),
     ]
 end
 

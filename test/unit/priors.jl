@@ -1,0 +1,135 @@
+@testsnippet Fitting begin
+    using ComposableFormulas: priors
+    using Distributions, DistributionsInference, StatsModels
+    using DistributionsInference: from_inference, logdensity,
+        reconstruct_rows, to_logdensity, to_parameters, to_turing, to_wren
+
+    people = [
+        (; age, place) for place in 1:8 for age in (:child, :adult, :old)
+    ]
+    formula = @formula(logit(p) ~ 1 + age + (1 | place))
+    truth = (
+        fixed = [-3.0, 1.0, 2.5],
+        place = (σ = 0.4, z = [-1.2, 0.3, 1.1, -0.2, 0.8, -0.9, 0.1, 0.4]),
+    )
+    # Deaths among 500 cases in each row. A sampler can try a risk that rounds
+    # to 1, which `Binomial` would refuse.
+    died(p) = Binomial(500, p; check_args = false)
+    score(p, deaths) = sum(logpdf.(died.(p), deaths))
+end
+
+@testitem "every parameter has a prior" setup = [Fitting] begin
+    half = truncated(Normal(0, 0.5); lower = 0)
+    p = effects(formula, people)
+    @test priors(p) == (
+        fixed = fill(Normal(0, 1), 3),
+        place = (σ = half, z = fill(Normal(0, 1), 8)),
+    )
+    given = [Normal(-3, 1), Normal(0, 2), Normal(0, 2)]
+    p = effects(
+        formula, people;
+        priors = (fixed = given, place = (; σ = Exponential(0.2)))
+    )
+    @test priors(p).fixed == given
+    @test priors(p).place == (σ = Exponential(0.2), z = fill(Normal(0, 1), 8))
+    # The same effects for other rows keep their priors.
+    @test priors(effects(p, people[1:2])) == priors(p)
+    p = effects(formula, people; priors = (; fixed = Normal(0, 2)))
+    @test priors(p).fixed == fill(Normal(0, 2), 3)
+end
+
+@testitem "the log density is the priors and the likelihood" setup =
+    [Fitting] begin
+    p = effects(formula, people)
+    deaths = [3i for i in 1:24]
+    x = vcat(truth.fixed, truth.place.σ, truth.place.z)
+    @test (@inferred reconstruct_rows(p, x)) == p(truth)
+    @test [row.name for row in parameter_rows(p)] ==
+        [:fixed, Symbol("place.σ"), Symbol("place.z")]
+    problem = to_logdensity(p, deaths; loglik = score)
+    # Twice the normal density above 0 is half of a normal.
+    byhand = sum(logpdf.(Normal(), truth.fixed)) +
+        log(2) + logpdf(Normal(0, 0.5), truth.place.σ) +
+        sum(logpdf.(Normal(), truth.place.z)) + score(p(truth), deaths)
+    @test logdensity(problem, x) ≈ byhand rtol = 1.0e-10
+end
+
+@testitem "a number holds a parameter fixed" setup = [Fitting] begin
+    (; fixed, place) = truth
+    x = (fixed = fixed, σ = place.σ, z = place.z)
+    for (given, free) in (
+            (; place = (; σ = place.σ)) => vcat(x.fixed, x.z),
+            (; place = (; z = place.z)) => vcat(x.fixed, x.σ),
+            (; fixed) => vcat(x.σ, x.z),
+            (fixed = [-3, 1, 2.5], place = (; σ = place.σ)) => x.z,
+        )
+        p = effects(formula, people; priors = given)
+        @test (@inferred reconstruct_rows(p, free)) == p(truth)
+        estimated = DistributionsInference.estimated_rows(p)
+        @test sum(row -> length(row.value), estimated) == length(free)
+    end
+end
+
+@testitem "a fit recovers the effects" setup = [Fitting] begin
+    using ForwardDiff, StableRNGs, Wren
+
+    p = effects(formula, repeat(people, 4))
+    deaths = rand.(StableRNG(1), Binomial.(500, p(truth)))
+    chain = Wren.nuts(
+        StableRNG(2), to_wren(p, deaths; loglik = score), 500, 1;
+        adtype = Wren.AutoForwardDiff(), progress = false
+    )
+    draws = to_parameters(p, chain)
+    ages = reduce(hcat, draws.fixed)[2:3, :]
+    @test vec(mean(ages; dims = 2)) ≈ truth.fixed[2:3] atol = 0.15
+    # The chain also gives the risk in other rows, here one for each group.
+    groups = effects(p, people)
+    risk = mean(from_inference(groups, chain; each = true))
+    @test risk ≈ groups(truth) rtol = 0.1
+end
+
+@testitem "Turing scores a formula as `to_logdensity` does" setup =
+    [Fitting] begin
+    using FlexiChains: FlexiChain
+    using Turing: DynamicPPL, NUTS, Turing, VarName, sample
+
+    p = effects(formula, people)
+    deaths = [3i for i in 1:24]
+    problem = to_logdensity(p, deaths; loglik = score)
+    model = to_turing(p, deaths; loglik = score)
+    x = vcat(truth.fixed, truth.place.σ, truth.place.z)
+    @test DynamicPPL.logjoint(model, (; d = truth)) ≈
+        logdensity(problem, x) rtol = 1.0e-10
+    chain = sample(
+        model, NUTS(), 10; chain_type = FlexiChain{VarName}, progress = false
+    )
+    @test length.(from_inference(p, chain; each = true)) == fill(24, 10)
+end
+
+@testitem "errors about priors say what to write" setup = [Fitting] begin
+    given(; kwargs...) =
+        priors(effects(formula, people; priors = NamedTuple(kwargs)))
+    @test_throws "a prior for `plaec`" given(; plaec = (; σ = Exponential()))
+    @test_throws "a named tuple with `σ`" given(; place = Normal())
+    @test_throws "a prior for `place.s`" given(; place = (; s = Exponential()))
+    @test_throws "cannot go below 0" given(; place = (; σ = Normal()))
+    @test_throws "cannot be below 0" given(; place = (; σ = -1.0))
+    @test_throws "needs 3" given(; fixed = [Normal(), Normal()])
+    @test_throws "needs 3" given(; fixed = MvNormal([0.0, 0.0], [1.0 0; 0 1]))
+    @test_throws "a vector of 3 numbers" given(; fixed = 1.0)
+    @test_throws "is a named tuple" effects(
+        formula, people; priors = Normal()
+    )
+    # Without Distributions, the error names it.
+    script = """
+    using ComposableFormulas, StatsModels
+    R = effects(@formula(log(R) ~ 1), [(; place = 1)])
+    try
+        ComposableFormulas.priors(R)
+    catch e
+        occursin("using Distributions", sprint(showerror, e)) || exit(1)
+    end
+    """
+    flags = `--startup-file=no --project=$(Base.active_project())`
+    @test success(pipeline(`$(Base.julia_cmd()) $flags -e $script`; stderr))
+end
