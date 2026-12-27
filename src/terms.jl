@@ -52,8 +52,8 @@ function Parameter(
 end
 
 @doc raw"""
-    read_term(model, columns, known)
-    read_term(model, columns, known, group)
+    read_term(model, columns, data, known)
+    read_term(model, columns, data, known, group)
 
 Read the term `model(week)` of a formula, or `(model(week) | place)`, and
 return an object that describes it.
@@ -77,8 +77,10 @@ more.
 - `model`: the object called in the formula.
 - `columns`: what it is called with, a tuple of a `Symbol` for each column and
   a number for each number.
-- `known`: a named tuple of the columns of `levels`, or of the table if
-  `effects` was given none.
+- `data`: a named tuple of the columns of the table.
+- `known`: the same for `levels`, which can have rows that are not in the
+  table, such as days to come.
+  It is the same as `data` if `effects` was given no `levels`.
 - `group`: the name of the column after `|`.
 
 # Examples
@@ -96,7 +98,7 @@ struct CycleTerm
     period::Int
     column::Symbol
 end
-ComposableFormulas.read_term(c::Cycle, columns, known) =
+ComposableFormulas.read_term(c::Cycle, columns, data, known) =
     CycleTerm(c.period, only(columns))
 ComposableFormulas.parameters(c::CycleTerm) = (; height = Parameter(c.period))
 ComposableFormulas.at_rows(c::CycleTerm, data) = mod1.(data[c.column], c.period)
@@ -115,9 +117,9 @@ R((; week = (; height = [1, 2, 3, 4, 5, 6, 7])))
  2
 ```
 """
-read_term(model, columns, known) = nothing
-function read_term(model, columns, known, group)
-    read_term(model, columns, known) === nothing && return nothing
+read_term(model, columns, data, known) = nothing
+function read_term(model, columns, data, known, group)
+    read_term(model, columns, data, known) === nothing && return nothing
     throw(
         ArgumentError(
             "a term of type $(typeof(model)) cannot have one for each `$group`"
