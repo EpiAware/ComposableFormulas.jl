@@ -32,6 +32,9 @@ function _numbers(p::Fixed, data)
         _level(levels, data[column], column)
     end
     foreach(column -> _check_numeric(data[column], column), p.numeric)
+    names = _names(p)
+    # StatsModels gives no columns when there are no rows.
+    isempty(first(data)) && return FixedNumbers(zeros(0, length(names)))
     X = modelcols(p.term, data)
     eltype(X) <: Real || throw(
         ArgumentError(
@@ -39,7 +42,6 @@ function _numbers(p::Fixed, data)
                 "Add them to the table as a column, which can hold groups"
         )
     )
-    names = _names(p)
     for j in axes(X, 2), i in axes(X, 1)
         isfinite(X[i, j]) || throw(
             DomainError(X[i, j], "`$(names[j])` is not finite in row $i")
@@ -111,6 +113,7 @@ function _values(p::GroupNumbers, θ, name)
         )
     )
     _check_vector(θ.z, p.n, "$name.z")
+    _refuse_own_derivative(θ.σ)
     return Base.broadcasted(*, θ.σ, _weighted(θ.z[p.level], p.weight))
 end
 # Multiplied here and not in the broadcast, as Enzyme needs runtime activity
@@ -127,5 +130,11 @@ function _check_vector(x, n, name)
             "`$name` has length $(length(x)), and the formula needs $n"
         )
     )
+    _refuse_own_derivative(x)
     return nothing
 end
+
+# Enzyme forward can take a constant for its own derivative before a call
+# reaches this package, and then gives a wrong gradient. The EnzymeCore
+# extension has a rule here that throws. `donotdelete` keeps the call.
+@noinline _refuse_own_derivative(x) = (Base.donotdelete(x); nothing)

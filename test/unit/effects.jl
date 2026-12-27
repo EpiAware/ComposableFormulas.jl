@@ -41,6 +41,18 @@ end
         effects(f, rows)(θ)[order]
 end
 
+@testitem "a table without rows gives no numbers" begin
+    using StatsModels
+
+    table = [(; age, x = 1.0) for age in (:child, :adult)]
+    R = effects(@formula(log(R) ~ 1 + age * x + (1 | age) + (x | age)), table)
+    group = (σ = 1.0, z = [1.0, 2.0])
+    θ = (fixed = [0.1, 0.2, 0.3, 0.4], age = group, x_age = group)
+    @test effects(R, table[1:0])(θ) == Float64[]
+    none = effects(@formula(log(R) ~ 1 + age), table[1:0]; levels = table)
+    @test none((; fixed = [0.1, 0.2])) == Float64[]
+end
+
 @testitem "the left side sets the link" begin
     using StatsModels
 

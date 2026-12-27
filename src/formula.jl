@@ -27,6 +27,12 @@ The values of a group are in the order they first appear in `levels`, and a
 fixed effect compares each with the first.
 A column after `|` holds groups whatever its type.
 
+To estimate only some of the parameters, hold the others fixed with `priors`.
+With Enzyme in forward mode a global variable passed among the parameters gives
+an error unless it is `const`.
+If only one number is estimated, Enzyme can instead give a wrong gradient for a
+global `σ`, without an error.
+
 Given effects `E` and another table, `effects` gives the same effects for the
 rows of that table, with the same parameters.
 
