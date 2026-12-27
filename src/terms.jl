@@ -125,7 +125,7 @@ R((; week = (; height = [1, 2, 3, 4, 5, 6, 7])))
 ```
 """
 read_term(model, columns, data, known) = nothing
-function read_term(model, columns, data, known, group)
+function read_term(model, columns, data, known, group; separate = ())
     read_term(model, columns, data, known) === nothing && return nothing
     throw(
         ArgumentError(

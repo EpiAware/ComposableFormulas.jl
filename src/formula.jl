@@ -346,9 +346,6 @@ function _group_term(t, columns, data, known, group, separate)
     types = typeof((t.f, columns, data, known, group))
     hasmethod(read_term, types, (:separate,)) &&
         return read_term(t.f, columns, data, known, group; separate)
-    # This has its own error for a model that cannot have groups.
-    part = read_term(t.f, columns, data, known, group)
-    part === nothing && return nothing
     throw(
         ArgumentError(
             "`($(t.exorig) | $group)` cannot have a parameter for each " *
