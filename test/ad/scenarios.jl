@@ -10,36 +10,43 @@
 @testitem "ForwardDiff gradients (marginal)" tags = [:ad, :forwarddiff] setup = [ADHelpers, FreshProcess] begin
     test_working_backend("ForwardDiff")
     @test FreshProcess.gradient_is_right("AutoForwardDiff()")
+    @test FreshProcess.partial_gradient_is_right("AutoForwardDiff()")
 end
 
 @testitem "ReverseDiff (tape) gradients (marginal)" tags = [:ad, :reversediff] setup = [ADHelpers, FreshProcess] begin
     test_working_backend("ReverseDiff (tape)")
     @test FreshProcess.gradient_is_right("AutoReverseDiff()")
+    @test FreshProcess.partial_gradient_is_right("AutoReverseDiff()")
 end
 
 @testitem "ReverseDiff (compiled) gradients (marginal)" tags = [:ad, :reversediff_compiled] setup = [ADHelpers, FreshProcess] begin
     test_working_backend("ReverseDiff (compiled)")
     @test FreshProcess.gradient_is_right("AutoReverseDiff(; compile = true)")
+    @test FreshProcess.partial_gradient_is_right("AutoReverseDiff(; compile = true)")
 end
 
 @testitem "Enzyme forward gradients (marginal)" tags = [:ad, :enzyme, :enzyme_forward] setup = [ADHelpers, FreshProcess] begin
     test_working_backend("Enzyme forward")
     @test FreshProcess.gradient_is_right("AutoEnzyme(; mode = Enzyme.Forward)")
+    @test FreshProcess.partial_gradient_is_right("AutoEnzyme(; mode = Enzyme.Forward)")
 end
 
 @testitem "Enzyme reverse gradients (marginal)" tags = [:ad, :enzyme, :enzyme_reverse] setup = [ADHelpers, FreshProcess] begin
     test_working_backend("Enzyme reverse")
     @test FreshProcess.gradient_is_right("AutoEnzyme(; mode = Enzyme.Reverse)")
+    @test FreshProcess.partial_gradient_is_right("AutoEnzyme(; mode = Enzyme.Reverse)")
 end
 
 @testitem "Mooncake reverse gradients (marginal)" tags = [:ad, :mooncake, :mooncake_reverse] setup = [ADHelpers, FreshProcess] begin
     test_working_backend("Mooncake reverse")
     @test FreshProcess.gradient_is_right("AutoMooncake()")
+    @test FreshProcess.partial_gradient_is_right("AutoMooncake()")
 end
 
 @testitem "Mooncake forward gradients (marginal)" tags = [:ad, :mooncake, :mooncake_forward] setup = [ADHelpers, FreshProcess] begin
     test_working_backend("Mooncake forward")
     @test FreshProcess.gradient_is_right("AutoMooncakeForward()")
+    @test FreshProcess.partial_gradient_is_right("AutoMooncakeForward()")
 end
 
 # A sampler records one tape and replays it at new values, which the scenarios
@@ -81,26 +88,66 @@ end
     end
 end
 
-# Everything in the script is an untyped global of a fresh process, as when a
+# Everything in the scripts is an untyped global of a fresh process, as when a
 # user runs a file.
 @testmodule FreshProcess begin
-    function gradient_is_right(backend)
-        script = """
-        using ComposableFormulas, StatsModels, ADTypes
-        using ForwardDiff, Mooncake, ReverseDiff
-        using DifferentiationInterface: gradient
-        using Enzyme: Enzyme
+    const SETUP = """
+    using ComposableFormulas, StatsModels, ADTypes
+    using ForwardDiff, Mooncake, ReverseDiff
+    using DifferentiationInterface: gradient
+    using Enzyme: Enzyme
 
-        people = [(; age, place) for place in (:n, :s) for age in (:a, :b, :c)]
-        R = effects(@formula(log(R) ~ 1 + age + (1 | place)), people)
-        parameters(x) = (fixed = x[1:3], place = (σ = exp(x[4]), z = x[5:6]))
-        loss(x) = sum(abs2, R(parameters(x)))
-        x = [0.2, 0.1, -0.3, -1.0, 0.5, -0.4]
-        h = 1.0e-6
-        step(i) = [j == i ? h : 0.0 for j in 1:6]
-        slope = [(loss(x + step(i)) - loss(x - step(i))) / 2h for i in 1:6]
-        isapprox(gradient(loss, $backend, x), slope; rtol = 1.0e-4) || exit(1)
-        """
+    people = [(; age, place) for place in (:n, :s) for age in (:a, :b, :c)]
+    formula = @formula(log(R) ~ 1 + age + (1 | place))
+    R = effects(formula, people)
+    x = [0.2, 0.1, -0.3, -1.0, 0.5, -0.4]
+    function slope(loss)
+        step(i) = [j == i ? 1.0e-6 : 0.0 for j in 1:6]
+        return [(loss(x + step(i)) - loss(x - step(i))) / 2.0e-6 for i in 1:6]
+    end
+    right(loss, backend) =
+        isapprox(gradient(loss, backend, x), slope(loss); rtol = 1.0e-4)
+    # Whether the gradient is right, or an error instead of a wrong one.
+    function right_or_refused(loss, backend)
+        try
+            right(loss, backend)
+        catch e
+            e isa Union{ArgumentError, Enzyme.Compiler.EnzymeError} || rethrow()
+            true
+        end
+    end
+    """
+
+    function gradient_is_right(backend)
+        script = SETUP * """
+            parameters(x) = (fixed = x[1:3], place = (σ = exp(x[4]), z = x[5:6]))
+            loss(x) = sum(abs2, R(parameters(x)))
+            right(loss, $backend) || exit(1)
+            """
+        return _succeeds(script)
+    end
+
+    # Only some parameters are estimated.
+    function partial_gradient_is_right(backend)
+        check = occursin("Enzyme", backend) ? "right_or_refused" : "right"
+        script = SETUP * """
+            using Distributions, DistributionsInference
+            σ, z, fixed = 0.3, [0.5, -0.4], [0.2, -0.1, 0.3]
+            for loss in (
+                    x -> sum(R((fixed = x[1:3], place = (σ = 0.3, z = z)))),
+                    x -> sum(R((fixed = x[1:3], place = (σ = σ, z = x[5:6])))),
+                    x -> sum(R((fixed = fixed, place = (σ = exp(x[4]), z = x[5:6])))),
+                )
+                $check(loss, $backend) || exit(1)
+            end
+            held = effects(formula, people; priors = (; place = (σ = σ, z = z)))
+            only_fixed(x) = sum(DistributionsInference.reconstruct_rows(held, x[1:3]))
+            right(only_fixed, $backend) || exit(1)
+            """
+        return _succeeds(script)
+    end
+
+    function _succeeds(script)
         flags = `--startup-file=no --project=$(Base.active_project())`
         command = `$(Base.julia_cmd()) $flags -e $script`
         return success(pipeline(command; stderr))

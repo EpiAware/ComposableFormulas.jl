@@ -40,6 +40,7 @@ pages = [
         "Extensions" => [
             "Distributions" => "extensions/distributions.md",
             "Distributions + DistributionsInference" => "extensions/distributions-inference.md",
+            "EnzymeCore" => "extensions/enzyme-core.md",
             "Mooncake" => "extensions/mooncake.md",
         ],
     ],

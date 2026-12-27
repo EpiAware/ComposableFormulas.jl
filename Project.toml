@@ -18,17 +18,20 @@ Tables = "bd369af6-aec1-5ad0-b16a-f7cc5008161c"
 [weakdeps]
 Distributions = "31c24e10-a181-5473-b8eb-7969acd0382f"
 DistributionsInference = "205dfa0f-445e-4692-a651-ee32c3bca9ae"
+EnzymeCore = "f151be2c-9106-41f4-ab19-57ee4f262869"
 Mooncake = "da2b9cff-9c12-43a0-ae48-6db2b0edb7d6"
 
 [extensions]
 ComposableFormulasDistributionsExt = "Distributions"
 ComposableFormulasDistributionsInferenceExt = ["Distributions", "DistributionsInference"]
+ComposableFormulasEnzymeCoreExt = "EnzymeCore"
 ComposableFormulasMooncakeExt = "Mooncake"
 
 [compat]
 Distributions = "0.25"
 DistributionsInference = "0.2"
 DocStringExtensions = "0.9.5"
+EnzymeCore = "0.8"
 InverseFunctions = "0.1"
 LogExpFunctions = "0.3, 1"
 Mooncake = "0.5"
