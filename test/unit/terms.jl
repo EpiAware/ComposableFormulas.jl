@@ -17,7 +17,9 @@
         scale::Float64
         at::Vector{CartesianIndex{2}}
     end
-    function ComposableFormulas.read_term(w::Walk, columns, known, group)
+    function ComposableFormulas.read_term(
+            w::Walk, columns, known, group = nothing
+        )
         column = only(columns)
         days = UnitRange(extrema(known[column])...)
         levels = group === nothing ? [nothing] : unique(known[group])
@@ -135,6 +137,12 @@ end
     )
     @test_throws "`(trend(day) | group)`" effects(
         @formula(mu ~ place & trend(day)), table
+    )
+    struct Alone end
+    ComposableFormulas.read_term(::Alone, columns, known) = columns
+    alone = Alone()
+    @test_throws "cannot have one for each `place`" effects(
+        @formula(mu ~ (alone(day) | place)), table
     )
     @test_throws "needs `1` or the name of one column" effects(
         @formula(mu ~ (sqrt(day) | place)), table

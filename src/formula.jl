@@ -205,7 +205,9 @@ _own_term(t::FunctionTerm, known) =
     _is_group(t) ? _groups(t, known) : _model_term(t, known, nothing)
 
 function _model_term(t::FunctionTerm, known, group)
-    part = read_term(t.f, Tuple(map(_argument, t.args)), known, group)
+    columns = Tuple(map(_argument, t.args))
+    part = group === nothing ? read_term(t.f, columns, known) :
+        read_term(t.f, columns, known, group)
     part === nothing && return nothing
     name = Symbol(first(t.exorig.args))
     return (group === nothing ? name : Symbol(name, "_", group)) => part
@@ -279,9 +281,9 @@ function _check_interaction(t::InteractionTerm)
 end
 # Whether another package has a method for the function in a term.
 _is_model(t) = false
-_is_model(t::FunctionTerm) = which(
-    read_term, Tuple{typeof(t.f), Tuple, NamedTuple, Nothing}
-) !== which(read_term, Tuple{typeof(log), Tuple, NamedTuple, Nothing})
+_is_model(t::FunctionTerm) =
+    which(read_term, Tuple{typeof(t.f), Tuple, NamedTuple}) !==
+    which(read_term, Tuple{Any, Any, Any})
 
 function _groups(t::FunctionTerm, known)
     slope, group = t.args

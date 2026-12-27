@@ -35,6 +35,9 @@ pages = [
         "Fitting a formula" => "tutorials/fitting.md",
         "From a formula to infections" => "tutorials/renewal.md",
     ],
+    "How-to guides" => [
+        "Add a term from your own package" => "how-to/new-term.md",
+    ],
     "Reference" => [
         "Public API" => "lib/public.md",
         "Internal API" => "lib/internals.md",
