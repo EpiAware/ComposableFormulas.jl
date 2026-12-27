@@ -17,6 +17,9 @@ The right side is a sum of terms:
   `place = (σ, z)`.
   With a standard normal prior on `z` the places are similar to each other,
   and `σ` is how much they differ.
+- `offset(log(population))` adds a known number to each row, with nothing to
+  estimate, where `log(population)` alone has a slope.
+  Write `using ComposableFormulas: offset`.
 - `(x | place)` is a slope for the number `x` in each place, with the
   parameters `x_place = (σ, z)`.
   It adds no intercept for each place, unlike in lme4, so write
@@ -121,6 +124,7 @@ function effects(
     data = _columns(formula, _is_row(table) ? [table] : table)
     known = levels === table ? data :
         merge(data, _columns(formula, levels; required = false))
+    filter!(!_is_offset, rhs)
     own = map(t -> _own_term(t, data, known), rhs)
     fixed = _fixed(rhs[own .=== nothing], known)
     parts = Pair{Symbol, Any}[]
@@ -202,6 +206,32 @@ function _column(x, name)
     return isconcretetype(eltype(x)) ? x : map(identity, x)
 end
 
+# The sum of the offsets in each row, or `nothing` for a formula with none.
+_is_offset(t) = t isa FunctionTerm && t.f === offset
+function _offsets(formula, data)
+    rhs = formula.rhs isa Tuple ? formula.rhs : (formula.rhs,)
+    each = [_offset(t, data) for t in rhs if _is_offset(t)]
+    return isempty(each) ? nothing : reduce(+, each)
+end
+function _offset(t, data)
+    length(t.args) == 1 || throw(
+        ArgumentError("`$(t.exorig)` needs one column, or one function of it")
+    )
+    n = length(first(data))
+    x = n == 0 ? Float64[] : _numbers(only(t.args), data, n)
+    eltype(x) <: Real || throw(
+        ArgumentError("`$(t.exorig)` gives values that are not numbers")
+    )
+    i = findfirst(!isfinite, x)
+    i === nothing || throw(
+        DomainError(x[i], "`$(t.exorig)` is not finite in row $i")
+    )
+    return Vector{Float64}(x)
+end
+_numbers(t::ConstantTerm, data, n) = fill(t.n, n)
+_numbers(t::Term, data, n) = data[t.sym]
+_numbers(t, data, n) = vec(modelcols(t, data))
+
 _is_group(t) = t isa FunctionTerm && t.f === (|)
 
 # The name and the part of a term with parameters of its own, or `nothing` for
@@ -276,6 +306,12 @@ function _check_interaction(t::InteractionTerm)
                 "each group write `(x | group)`"
         )
     )
+    any(_is_offset, t.terms) && throw(
+        ArgumentError(
+            "`offset(...)` has to be a term of its own, as in " *
+                "`1 + age + offset(log(population))`"
+        )
+    )
     i = findfirst(x -> _is_model(x), t.terms)
     i === nothing || throw(
         ArgumentError(
@@ -343,3 +379,33 @@ p((; fixed = [logit(0.25)]))
 ```
 """
 logit
+
+@doc raw"""
+    offset(x)
+
+A known number for each row, added on the scale of the link, for the right side
+of a formula.
+
+It is usually the log of a population or of the time at risk, so that the other
+effects are on the rate.
+It has no parameter.
+The function is that of StatsAPI.jl, which other packages use too.
+
+# Examples
+
+```jldoctest
+using ComposableFormulas: effects, offset
+using StatsModels
+
+table = [(; population = 1000), (; population = 5000)]
+cases = effects(@formula(log(cases) ~ 1 + offset(log(population))), table)
+round.(cases((; fixed = [log(0.01)])); digits = 2)
+
+# output
+
+2-element Vector{Float64}:
+ 10.0
+ 50.0
+```
+"""
+offset

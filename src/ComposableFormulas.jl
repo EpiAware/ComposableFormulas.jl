@@ -23,6 +23,7 @@ module ComposableFormulas
 using Dates: TimeType
 using InverseFunctions: NoInverse, inverse
 using LogExpFunctions: logit
+using StatsAPI: offset
 using StatsModels: CategoricalTerm, ConstantTerm, DummyCoding, FormulaTerm,
     FunctionTerm, InteractionTerm, MatrixTerm, StatisticalModel, StatsModels,
     Term, apply_schema, coefnames, modelcols, schema, terms, width, @formula
@@ -38,8 +39,9 @@ include("docstrings.jl")
 # `logit` is the function of LogExpFunctions, for the left side of a formula.
 # `effects` is not exported, as Effects.jl exports the same name.
 export logit
-public effects, Effects, priors, Parameter, read_term, parameters, at_rows,
-    row_effects, labels
+# `offset` is the function of StatsAPI, as other packages have it too.
+public effects, offset, Effects, priors, Parameter, read_term, parameters,
+    at_rows, row_effects, labels
 
 include("terms.jl")
 include("parameters.jl")
