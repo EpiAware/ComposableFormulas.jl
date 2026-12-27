@@ -6,8 +6,6 @@ struct Info
 end
 
 @doc raw"""
-    Effects
-
 The effects that [`effects`](@ref) builds from a formula and a table: a
 function from parameters to one number for each row.
 

@@ -33,7 +33,7 @@ bars(df) = draw(
 R = effects(@formula(log(R) ~ 1 + age), people)
 coefnames(R)
 
-# Here R is 1.5 for a child, and adults and old people have 0.8 and 0.5 times that.
+# Here R is 1.5 for a child, and adults and older people have 0.8 and 0.5 times that.
 
 fixed = [log(1.5), log(0.8), log(0.5)]
 bars(@transform(people, :R = R((; fixed))))
@@ -63,7 +63,8 @@ draw(
 #
 # ## Interactions
 #
-# `age * place` lets the effect of age differ in each place, with a parameter for every pair.
+# `0 + age & place` gives every pair of an age and a place a parameter of its own.
+# `age * place` fits the same thing, as differences from the first pair.
 
 interaction = effects(@formula(log(R) ~ 0 + age & place), people)
 R_pair = [1.5, 1.2, 0.7, 1.5, 0.6, 0.5, 1.0, 1.2, 0.4, 0.8, 0.8, 0.8]
@@ -122,3 +123,7 @@ draw(
 )
 
 # Every group has a delay, including those with nobody in the line list.
+#
+# ## Gradients with Enzyme
+#
+# A function that holds effects in a local variable needs `AutoEnzyme(; function_annotation = Enzyme.Const)`, as one that holds any other array does.

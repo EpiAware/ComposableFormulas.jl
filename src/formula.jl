@@ -1,7 +1,4 @@
 @doc raw"""
-    effects(formula, table; levels = table)
-    effects(E, table)
-
 The effects that a formula describes, as a function from parameters to one
 number for each row of `table`, in the order of its rows.
 
