@@ -51,9 +51,9 @@ end
 
     for (; f, x) in problems()
         tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, x))
-        # A posterior needs each `σ` above 0.
-        turned = all(>(0), x) ? x ./ 3 : -x
-        for values in (turned, 2 .* x .+ 0.1)
+        # A posterior keeps each parameter in its range.
+        others = all(>(0), x) ? (x ./ 3, sqrt.(x ./ 4)) : (-x, 2 .* x .+ 0.1)
+        for values in others
             replayed = ReverseDiff.gradient!(similar(values), tape, values)
             @test replayed ≈ ForwardDiff.gradient(f, values)
         end

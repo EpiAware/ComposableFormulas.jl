@@ -16,7 +16,7 @@ Effects of age, place and other groups on any number in a model, written as a fo
 
 - Write "effects of age and place" once, and use it for a reproduction number, a delay or a risk of death.
 - Get back a function from parameters to one number for each row, which goes wherever a model takes a number.
-- Change the effects by changing the formula, and leave the model around it as it is.
+- Change the effects by changing the formula, such as adding a random walk with `rw(week)`, and leave the model around it as it is.
 - Work with any Tables.jl table, and with any package that fits a function.
 
 ## Installation
@@ -73,6 +73,7 @@ draw(
 - [ReproductionNumber.jl](https://github.com/EpiAware/ReproductionNumber.jl) turns an R for each group and day into infections.
 - [CensoredDistributions.jl](https://censoreddistributions.epiaware.org/stable/) scores delays, whose parameters can come from a formula.
 - [ComposedDistributions.jl](https://composeddistributions.epiaware.org/dev/) builds pathways, whose delays and risks can come from a formula.
+- [ComposableTimeSeries.jl](https://github.com/EpiAware/ComposableTimeSeries.jl) provides the series behind `rw`, `ar`, `arima`, `ets` and `gp`.
 - [DistributionsInference.jl](https://distributionsinference.epiaware.org/stable/) fits the effects to data.
 - [StatsModels.jl](https://juliastats.org/StatsModels.jl/stable/) provides `@formula` and the coding of groups.
 

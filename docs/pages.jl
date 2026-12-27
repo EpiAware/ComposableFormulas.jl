@@ -32,12 +32,14 @@ pages = [
     "Tutorials" => [
         "Overview" => "tutorials/index.md",
         "Effects of groups" => "tutorials/groups.md",
+        "Effects over time" => "tutorials/series.md",
         "Fitting a formula" => "tutorials/fitting.md",
     ],
     "Reference" => [
         "Public API" => "lib/public.md",
         "Internal API" => "lib/internals.md",
         "Extensions" => [
+            "ComposableTimeSeries + Distributions + TransformVariables" => "extensions/composable-time-series.md",
             "Distributions" => "extensions/distributions.md",
             "Distributions + DistributionsInference" => "extensions/distributions-inference.md",
             "Mooncake" => "extensions/mooncake.md",

@@ -11,7 +11,8 @@ using ADTypes: AutoForwardDiff, AutoReverseDiff, AutoEnzyme, AutoMooncake,
 using DifferentiationInterface: DifferentiationInterface
 import DifferentiationInterfaceTest as DIT
 import ForwardDiff, ReverseDiff, Enzyme, Mooncake
-using ComposableFormulas: effects, logit
+using ComposableFormulas: ar, arima, effects, ets, gp, logit, rw
+using ComposableTimeSeries: ComposableTimeSeries
 using Distributions: Binomial, logpdf
 using DistributionsInference: logdensity, to_logdensity
 using StatsModels: @formula
@@ -74,9 +75,34 @@ const PARTLY = to_logdensity(
 )
 partly(x) = logdensity(PARTLY, x)
 
+# The posterior of each series, with every parameter estimated.
+posterior_of(formula; priors = (;)) = to_logdensity(
+    effects(formula, TABLE; priors), DEATHS; loglik = deaths_score
+)
+const WALKS = posterior_of(@formula(logit(p) ~ 1 + rw(week) + rw(week, age)))
+const REGRESSIONS = posterior_of(
+    @formula(logit(p) ~ 1 + ar(week, 2) + ar(week, age))
+)
+const ARIMAS = posterior_of(
+    @formula(logit(p) ~ 1 + arima(week, 1, 1, 1) + arima(week, age, 0, 1, 1))
+)
+const SMOOTHS = posterior_of(@formula(logit(p) ~ 1 + ets(week) + ets(week, age)))
+const CURVES = posterior_of(@formula(logit(p) ~ 1 + gp(week) + gp(week, age, 3)))
+const HELD = posterior_of(
+    @formula(logit(p) ~ 1 + ar(week, age));
+    priors = (; ar_week_age = (φ = [0.6], z = [0.1i - 0.2j for i in 1:2, j in 1:4]))
+)
+walks(x) = logdensity(WALKS, x)
+regressions(x) = logdensity(REGRESSIONS, x)
+arimas(x) = logdensity(ARIMAS, x)
+smooths(x) = logdensity(SMOOTHS, x)
+curves(x) = logdensity(CURVES, x)
+held(x) = logdensity(HELD, x)
+
 "The scenarios as `(; name, f, x)`."
 function problems()
     start(n) = [0.3 * (-1)^i * i / 4 for i in 1:n]
+    inside(n) = [0.5 + 0.3 * sin(i) for i in 1:n]
     return [
         (name = "log link, a group", f = reproduction, x = start(6)),
         (name = "logit link, slopes by group", f = risk, x = start(12)),
@@ -84,6 +110,13 @@ function problems()
         # Each `σ` is on its own scale here, at places 5 and 9, and 3.
         (name = "posterior", f = posterior, x = abs.(start(12))),
         (name = "posterior, some fixed", f = partly, x = abs.(start(6))),
+        # Values between 0 and 1 are in the range of every parameter.
+        (name = "random walks", f = walks, x = inside(15)),
+        (name = "autoregressions", f = regressions, x = inside(18)),
+        (name = "ARIMA", f = arimas, x = inside(18)),
+        (name = "exponential smoothing", f = smooths, x = inside(19)),
+        (name = "smooth curves", f = curves, x = inside(15)),
+        (name = "a series, some fixed", f = held, x = inside(2)),
     ]
 end
 

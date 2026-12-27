@@ -22,6 +22,11 @@ The right side is a sum of terms:
   It adds no intercept for each place, unlike in lme4, so write
   `(1 | place) + (x | place)` for both, which are then independent.
 
+- `rw(week)` is a random walk over the weeks, and [`ar`](@ref),
+  [`arima`](@ref), [`ets`](@ref) and [`gp`](@ref) are other series.
+  `rw(week, age)` has one for each age.
+  They need ComposableTimeSeries.jl loaded.
+
 A column of numbers is a number, and any other column holds groups.
 The values of a group are in the order they first appear in `levels`, and a
 fixed effect compares each with the first.
@@ -83,12 +88,12 @@ function effects(formula::FormulaTerm, table; levels = table, priors = (;))
     rhs = formula.rhs isa Tuple ? collect(Any, formula.rhs) : Any[formula.rhs]
     data = _columns(formula, table)
     known = merge(data, _columns(formula, levels; required = false))
-    isgroup = map(_is_group, rhs)
-    fixed = _fixed(rhs[.!isgroup], known)
+    isgroup, isseries = map(_is_group, rhs), map(_is_series, rhs)
+    fixed = _fixed(rhs[.!(isgroup .| isseries)], known)
     parts = Pair{Symbol, Reader}[]
     fixed === nothing || push!(parts, :fixed => fixed)
-    for t in rhs[isgroup]
-        name, part = _groups(t, known)
+    for t in rhs[isgroup .| isseries]
+        name, part = _is_group(t) ? _groups(t, known) : _series(t, known)
         name in first.(parts) && throw(
             ArgumentError(
                 "two parts of the formula are called `$name`. Remove one, " *
@@ -98,7 +103,6 @@ function effects(formula::FormulaTerm, table; levels = table, priors = (;))
         push!(parts, name => part)
     end
     isempty(parts) && throw(ArgumentError("the formula has no effects"))
-    _check_priors(priors, NamedTuple(parts))
     return _effects(NamedTuple(parts), inverse, formula, data, priors)
 end
 
@@ -211,13 +215,21 @@ _own_columns(t::Term) = [t.sym]
 _own_columns(t::InteractionTerm) = mapreduce(_own_columns, vcat, t.terms)
 _own_columns(t) = Symbol[]
 
-# StatsModels would read `|` inside an interaction as "or".
+# StatsModels would read `|` inside an interaction as "or", and call `rw`.
 _check_interaction(t) = nothing
 function _check_interaction(t::InteractionTerm)
     any(_is_group, t.terms) && throw(
         ArgumentError(
             "`(... | group)` has to be a term of its own. For a slope in " *
                 "each group write `(x | group)`"
+        )
+    )
+    i = findfirst(_is_series, t.terms)
+    i === nothing || throw(
+        ArgumentError(
+            "`$(t.terms[i].exorig)` has to be a term of its own. For a " *
+                "series in each group write the group second, as in " *
+                "`rw(week, age)`"
         )
     )
     return nothing

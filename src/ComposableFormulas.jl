@@ -34,13 +34,15 @@ using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS,
 include("docstrings.jl")
 
 # `logit` is the function of LogExpFunctions, for the left side of a formula.
-export effects, logit
-public Effects, priors
+export effects, logit, rw, ar, arima, ets, gp
+public Effects, priors, block
 
 include("parts.jl")
 include("effects.jl")
+include("parameters.jl")
 include("formula.jl")
 include("priors.jl")
+include("series.jl")
 include("show.jl")
 include("precompile.jl")
 

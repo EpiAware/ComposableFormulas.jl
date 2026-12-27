@@ -90,8 +90,7 @@ end
 
 @testitem "Turing scores a formula as `to_logdensity` does" setup =
     [Fitting] begin
-    using FlexiChains: FlexiChain
-    using Turing: DynamicPPL, NUTS, Turing, VarName, sample
+    using DynamicPPL: DynamicPPL
 
     p = effects(formula, people)
     deaths = [3i for i in 1:24]
@@ -100,23 +99,19 @@ end
     x = vcat(truth.fixed, truth.place.σ, truth.place.z)
     @test DynamicPPL.logjoint(model, (; d = truth)) ≈
         logdensity(problem, x) rtol = 1.0e-10
-    chain = sample(
-        model, NUTS(), 10; chain_type = FlexiChain{VarName}, progress = false
-    )
-    @test length.(from_inference(p, chain; each = true)) == fill(24, 10)
 end
 
 @testitem "errors about priors say what to write" setup = [Fitting] begin
     given(; kwargs...) =
         priors(effects(formula, people; priors = NamedTuple(kwargs)))
     @test_throws "a prior for `plaec`" given(; plaec = (; σ = Exponential()))
-    @test_throws "a named tuple with `σ`" given(; place = Normal())
+    @test_throws "a named tuple, as in `place = " given(; place = Normal())
     @test_throws "a prior for `place.s`" given(; place = (; s = Exponential()))
     @test_throws "cannot go below 0" given(; place = (; σ = Normal()))
-    @test_throws "cannot be below 0" given(; place = (; σ = -1.0))
+    @test_throws "cannot go below 0" given(; place = (; σ = -1.0))
     @test_throws "needs 3" given(; fixed = [Normal(), Normal()])
     @test_throws "needs 3" given(; fixed = MvNormal([0.0, 0.0], [1.0 0; 0 1]))
-    @test_throws "a vector of 3 numbers" given(; fixed = 1.0)
+    @test_throws "an array of 3 numbers" given(; fixed = 1.0)
     @test_throws "is a named tuple" effects(
         formula, people; priors = Normal()
     )

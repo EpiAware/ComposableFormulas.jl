@@ -3,72 +3,106 @@ Gives each parameter of a formula a prior, as a Distributions.jl distribution.
 """
 module ComposableFormulasDistributionsExt
 
-using ComposableFormulas: ComposableFormulas, Effects, FixedNumbers,
-    GroupNumbers
-using Distributions: Distribution, Normal, Univariate,
+using ComposableFormulas: ComposableFormulas, Effects, Shape, _default_priors,
+    _shapes, _size_text
+using Distributions: Distribution, Normal, Uniform, Univariate,
     UnivariateDistribution, truncated
 
-# The default for each parameter, on the scale of the link.
-_defaults(::FixedNumbers) = Normal(0, 1)
-_defaults(::GroupNumbers) =
-    (σ = truncated(Normal(0, 0.5); lower = 0), z = Normal(0, 1))
-
 function ComposableFormulas.priors(E::Effects)
-    given = E.info.priors
+    (; priors, readers) = E.info
     return NamedTuple(
-        name => _part(part, get(given, name, (;)), name)
-            for (name, part) in pairs(E.parts)
+        name => _prior(
+            _shapes(part), get(priors, name, nothing),
+            _default_priors(readers[name]), name
+        ) for (name, part) in pairs(E.parts)
     )
 end
 
-_part(p::FixedNumbers, ::@NamedTuple{}, name) =
-    _vector(_defaults(p), size(p.X, 2), name)
-_part(p::FixedNumbers, given, name) = _vector(given, size(p.X, 2), name)
-function _part(p::GroupNumbers, given::NamedTuple, name)
-    (; σ, z) = merge(_defaults(p), given)
-    return (σ = _positive(σ, "$name.σ"), z = _vector(z, p.n, "$name.z"))
+function _prior(shapes::NamedTuple, given, defaults, name)
+    all = given === nothing ? defaults : merge(defaults, given)
+    return NamedTuple(
+        k => _prior(s, get(all, k, nothing), (;), "$name.$k")
+            for (k, s) in pairs(shapes)
+    )
+end
+_prior(s::Shape, given, defaults, name) =
+    _checked(s, given === nothing ? _default(s) : given, name)
+
+# The default for each range, on the scale of the link.
+function _default(s::Shape)
+    (; lower, upper) = s
+    isfinite(lower) && isfinite(upper) && return Uniform(lower, upper)
+    isfinite(lower) || isfinite(upper) || return Normal(0, 1)
+    return truncated(
+        Normal(0, 0.5); lower = isfinite(lower) ? lower : nothing,
+        upper = isfinite(upper) ? upper : nothing
+    )
 end
 
-# One prior for each element, or one for them all.
-_vector(prior::UnivariateDistribution, n, name) = fill(prior, n)
-_vector(prior::AbstractVector{<:Distribution{Univariate}}, n, name) =
-    (_check_length(prior, n, name); prior)
-function _vector(prior::Distribution, n, name)
-    size(prior) == (n,) || _throw_length(size(prior), n, name)
-    return prior
+# One number has one prior, and an array one for each element or one for all.
+_checked(s::Shape{0}, given, name) = _one(s, given, name)
+_checked(s::Shape, given, name) = _several(s, given, name)
+
+const _Element = Union{UnivariateDistribution, Real}
+function _one(s::Shape, given::_Element, name)
+    _check_range(s, given, name)
+    return given
+end
+function _several(s::Shape, given::UnivariateDistribution, name)
+    _check_range(s, given, name)
+    return fill(given, s.size)
 end
 # Numbers are fixed.
-_vector(value::AbstractVector{<:Real}, n, name) =
-    (_check_length(value, n, name); value)
-_vector(given, n, name) = throw(
-    ArgumentError(
-        "the prior for `$name` has to be a distribution, a vector of $n " *
-            "distributions, or a vector of $n numbers to hold it fixed"
-    )
-)
-
-_check_length(x, n, name) =
-    length(x) == n || _throw_length(length(x), n, name)
-_throw_length(size, n, name) = throw(
-    DimensionMismatch("the prior for `$name` has size $size, and needs $n")
-)
-
-function _positive(prior::UnivariateDistribution, name)
-    minimum(prior) >= 0 || throw(
-        ArgumentError(
-            "`$name` is a spread, so its prior cannot go below 0. Truncate " *
-                "it, as in `truncated(Normal(0, 1); lower = 0)`"
-        )
-    )
-    return prior
+const _Elements = Union{
+    AbstractArray{<:Distribution{Univariate}}, AbstractArray{<:Real},
+}
+function _several(s::Shape, given::_Elements, name)
+    _check_size(s, given, name)
+    foreach(g -> _check_range(s, g, name), given)
+    return given
 end
-_positive(value::Real, name) = value >= 0 ? value :
-    throw(DomainError(value, "`$name` is a spread, so it cannot be below 0"))
-_positive(given, name) = throw(
+function _several(s::Shape, given::Distribution, name)
+    _check_size(s, given, name)
+    return given
+end
+_one(::Shape, given, name) = throw(
     ArgumentError(
         "the prior for `$name` has to be a distribution, or a number to " *
             "hold it fixed"
     )
 )
+_several(s::Shape, given, name) = throw(
+    ArgumentError(
+        "the prior for `$name` has to be a distribution, an array of " *
+            "$(_size_text(s.size)) distributions, or an array of " *
+            "$(_size_text(s.size)) numbers to hold it fixed"
+    )
+)
+
+_check_size(s, given, name) = size(given) == s.size || throw(
+    DimensionMismatch(
+        "the prior for `$name` has size $(_size_text(size(given))), and " *
+            "needs $(_size_text(s.size))"
+    )
+)
+function _check_range(s, given, name)
+    lower, upper = _ends(given)
+    lower >= s.lower && upper <= s.upper || throw(
+        ArgumentError(
+            "`$name` cannot go " * _range_text(s) * ", and its prior does. " *
+                "Truncate it, as in " * _truncated_text(s)
+        )
+    )
+    return nothing
+end
+_range_text(s) = isfinite(s.upper) ?
+    "below $(_text(s.lower)) or above $(_text(s.upper))" :
+    "below $(_text(s.lower))"
+_truncated_text(s) = isfinite(s.upper) ?
+    "`truncated(prior, $(_text(s.lower)), $(_text(s.upper)))`" :
+    "`truncated(prior; lower = $(_text(s.lower)))`"
+_text(x) = isinteger(x) ? string(Int(x)) : string(x)
+_ends(x::Real) = (x, x)
+_ends(d) = (minimum(d), maximum(d))
 
 end

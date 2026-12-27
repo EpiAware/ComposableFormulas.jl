@@ -43,39 +43,36 @@ end
 
 function _effects(readers, inverse, formula, data, priors)
     parts = map(p -> _numbers(p, data), readers)
+    shapes = map(_shapes, parts)
+    _check_priors(priors, shapes)
     held = NamedTuple(
-        name => _held(p, get(priors, name, nothing))
-            for (name, p) in pairs(readers)
+        name => _held(s, get(priors, name, nothing))
+            for (name, s) in pairs(shapes)
     )
     info = Info(formula, length(first(data)), readers, priors)
     return Effects(parts, inverse, held, info)
 end
 
 @inline function (E::Effects{N})(θ::NamedTuple) where {N}
-    _check_parameters(E, θ)
-    parts = map(_values, values(E.parts), values(NamedTuple{N}(θ)), N)
-    η = foldl((a, b) -> Base.broadcasted(+, a, b), parts)
+    _has_names(θ, Val(N)) || _throw_parameters(E)
+    parts, given = values(E.parts), values(θ[N])
+    map((p, x, name) -> _check(_shapes(p), x, name), parts, given, N)
+    η = foldl(
+        (a, b) -> Base.broadcasted(+, a, b), map(_values, parts, given)
+    )
     return Base.materialize(Base.broadcasted(E.inverse, η))
 end
 (E::Effects)(θ) = _throw_parameters(E)
 
-function _check_parameters(E::Effects{N}, ::NamedTuple{K}) where {N, K}
-    length(N) == length(K) && all(in(K), N) || _throw_parameters(E)
-    return nothing
-end
-
 @noinline function _throw_parameters(E::Effects)
-    shapes = (_shape(name, part) for (name, part) in pairs(E.parts))
     throw(
         ArgumentError(
-            "the parameters of this formula are (; " * join(shapes, ", ") *
-                "), and `coefnames` names them"
+            "the parameters of this formula are " *
+                _shape_text(map(_shapes, E.parts)) *
+                ", and `coefnames` names them"
         )
     )
 end
-_shape(name, p::FixedNumbers) = "$name = [$(_count(size(p.X, 2)))]"
-_shape(name, p::GroupNumbers) = "$name = (σ = 1 number, z = [$(_count(p.n))])"
-_count(n) = n == 1 ? "1 number" : "$n numbers"
 
 @doc raw"""
 The names of the parameters of `E`, a named tuple with an entry for each part
@@ -83,6 +80,7 @@ of the formula.
 
 For a group such as `(1 | place)` they are the values of `place`, in the order
 of `place.z`.
+For a series such as `rw(week, age)` they are its steps and its groups.
 
 # Arguments
 - `E`: the effects, from [`effects`](@ref).

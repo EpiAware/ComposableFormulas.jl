@@ -29,6 +29,7 @@ The effects add up on the logit scale, so the risks stay between 0 and 1.
 ## Where to go next
 
 - [Effects of groups](@ref groups) covers each kind of term, with a plot for each.
+- [Effects over time](@ref series) covers random walks, autoregressions and smooth curves.
 - [Fitting a formula](@ref fitting) estimates the effects from data.
 - Full interface: [Public API](@ref public-api).
 - Problems and questions: open an issue on the [GitHub repository](https://github.com/EpiAware/ComposableFormulas.jl).

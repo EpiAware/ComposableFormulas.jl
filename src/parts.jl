@@ -98,34 +98,20 @@ end
 _names(p::Fixed) = vcat(String[], coefnames(p.term))
 _names(p::Groups) = p.levels
 
+# The shape of the parameters of one part.
+_shapes(p::FixedNumbers) = _line(size(p.X, 2))
+_shapes(p::GroupNumbers) = (σ = _spread(), z = _line(p.n))
+
+# Priors for the parameters of one part, where the range alone does not give a
+# good one.
+_default_priors(::Reader) = (;)
+
 # The effects of one part, left as a broadcast so that the sum of all parts
 # runs as one loop.
-function _values(p::FixedNumbers, β, name)
-    _check_vector(β, size(p.X, 2), name)
-    return p.X * β
-end
-function _values(p::GroupNumbers, θ, name)
-    θ isa NamedTuple && issetequal(keys(θ), (:σ, :z)) || throw(
-        ArgumentError(
-            "`$name` needs `(σ = ..., z = ...)`, with $(p.n) numbers in `z`"
-        )
-    )
-    _check_vector(θ.z, p.n, "$name.z")
-    return Base.broadcasted(*, θ.σ, _weighted(θ.z[p.level], p.weight))
-end
+_values(p::FixedNumbers, β) = p.X * β
+_values(p::GroupNumbers, θ) =
+    Base.broadcasted(*, θ.σ, _weighted(θ.z[p.level], p.weight))
 # Multiplied here and not in the broadcast, as Enzyme needs runtime activity
 # for a constant array stored beside the parameters.
 _weighted(z, ::Nothing) = z
 _weighted(z, weight) = z .* weight
-
-function _check_vector(x, n, name)
-    x isa AbstractVector || throw(
-        ArgumentError("`$name` has to be a vector of length $n")
-    )
-    length(x) == n || throw(
-        DimensionMismatch(
-            "`$name` has length $(length(x)), and the formula needs $n"
-        )
-    )
-    return nothing
-end
