@@ -11,7 +11,7 @@
 # (`TUTORIAL_STUBS`, `FORCE_STUB_TUTORIALS`, `TUTORIAL_ENVIRONMENTS`) uses the
 # same relative path. Light tutorials emit `@example` blocks Documenter runs
 # in-process; keep cheap tutorials here.
-const LIGHT_TUTORIALS = String["groups.jl"]
+const LIGHT_TUTORIALS = String["groups.jl", "renewal.jl"]
 
 # Heavy tutorials (live MCMC fits, multi-backend AD, plotting) each run once
 # in a fresh subprocess so native/memory state cannot accumulate. The
@@ -226,6 +226,7 @@ const HISTORY_REGRESSION_THRESHOLD = 1.1
 const TUTORIALS = Pair{String, Any}[
     "Effects of groups" => "groups.md",
     "Fitting a formula" => "fitting.md",
+    "From a formula to infections" => "renewal.md",
 ]
 
 # How-to guides: task pages and the FAQ, under `docs/src/how-to/`.
