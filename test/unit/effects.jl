@@ -244,7 +244,7 @@ end
 
     table = [
         (; age, place, x = 0.1 * i, i) for (i, (age, place)) in
-            enumerate(Iterators.product([:a, :b, :c], string.('a':'f')))
+            enumerate(Iterators.product([:a, :b, :c], string.('a':'j')))
     ]
     table = vcat(table..., table[1:5]...)
     data = (
@@ -272,6 +272,6 @@ end
     end
     @test_throws "not finite in row 2" effects(
         @formula(y ~ 0 + age & place & log(x)),
-        vcat(table, [(; table[1]..., x = 0.0)])[[1; 24; 2:23]]
+        vcat(table, [(; table[1]..., x = 0.0)])[[1; end; 2:(end - 1)]]
     )
 end
