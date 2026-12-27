@@ -36,8 +36,11 @@ include("docstrings.jl")
 
 # `logit` is the function of LogExpFunctions, for the left side of a formula.
 export effects, logit
-public Effects, priors
+public Effects, priors, Parameter, read_term, parameters, at_rows, row_effects,
+    labels
 
+include("terms.jl")
+include("parameters.jl")
 include("parts.jl")
 include("arrange.jl")
 include("effects.jl")

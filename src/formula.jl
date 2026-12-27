@@ -115,12 +115,11 @@ function effects(
     data = _columns(formula, _is_row(table) ? [table] : table)
     known = levels === table ? data :
         merge(data, _columns(formula, levels; required = false))
-    isgroup = map(_is_group, rhs)
-    fixed = _fixed(rhs[.!isgroup], known)
-    parts = Pair{Symbol, Reader}[]
+    own = map(t -> _own_term(t, known), rhs)
+    fixed = _fixed(rhs[own .=== nothing], known)
+    parts = Pair{Symbol, Any}[]
     fixed === nothing || push!(parts, :fixed => fixed)
-    for t in rhs[isgroup]
-        name, part = _groups(t, known)
+    for (name, part) in filter(!isnothing, own)
         name in first.(parts) && throw(
             ArgumentError(
                 "two parts of the formula are called `$name`. Remove one, " *
@@ -130,13 +129,12 @@ function effects(
         push!(parts, name => part)
     end
     isempty(parts) && throw(ArgumentError("the formula has no effects"))
-    _check_priors(priors, NamedTuple(parts))
     return _effects(NamedTuple(parts), inverse, formula, table, priors, by)
 end
 
 function effects(E::Effects, table)
-    (; formula, readers, priors, by) = E.info
-    return _effects(readers, E.inverse, formula, table, priors, by)
+    (; formula, terms, priors, by) = E.info
+    return _effects(terms, E.inverse, formula, table, priors, by)
 end
 
 # The left side: a name, or an invertible function of one.
@@ -200,6 +198,22 @@ end
 
 _is_group(t) = t isa FunctionTerm && t.f === (|)
 
+# The name and the part of a term with parameters of its own, or `nothing` for
+# one that belongs to the fixed effects.
+_own_term(t, known) = nothing
+_own_term(t::FunctionTerm, known) =
+    _is_group(t) ? _groups(t, known) : _model_term(t, known, nothing)
+
+function _model_term(t::FunctionTerm, known, group)
+    part = read_term(t.f, Tuple(map(_argument, t.args)), known, group)
+    part === nothing && return nothing
+    name = Symbol(first(t.exorig.args))
+    return (group === nothing ? name : Symbol(name, "_", group)) => part
+end
+_argument(t::Term) = t.sym
+_argument(t::ConstantTerm) = t.n
+_argument(t) = t
+
 # The fixed effects, or `nothing` for a formula with none.
 function _fixed(plain, known)
     isempty(plain) && push!(plain, ConstantTerm(1))
@@ -225,7 +239,7 @@ function _fixed(plain, known)
         zero_left, schema(Term.(columns), source, hints), StatisticalModel
     ).rhs
     fixed = Fixed(term, levels, numeric)
-    return isempty(_names(fixed)) ? nothing : fixed
+    return isempty(labels(fixed)) ? nothing : fixed
 end
 
 function _several(levels, column)
@@ -245,7 +259,7 @@ _own_columns(t::Term) = [t.sym]
 _own_columns(t::InteractionTerm) = mapreduce(_own_columns, vcat, t.terms)
 _own_columns(t) = Symbol[]
 
-# StatsModels would read `|` inside an interaction as "or".
+# StatsModels would read `|` inside an interaction as "or", and call a model.
 _check_interaction(t) = nothing
 function _check_interaction(t::InteractionTerm)
     any(_is_group, t.terms) && throw(
@@ -254,8 +268,20 @@ function _check_interaction(t::InteractionTerm)
                 "each group write `(x | group)`"
         )
     )
+    i = findfirst(x -> _is_model(x), t.terms)
+    i === nothing || throw(
+        ArgumentError(
+            "`$(t.terms[i].exorig)` has to be a term of its own. For one in " *
+                "each group write `($(t.terms[i].exorig) | group)`"
+        )
+    )
     return nothing
 end
+# Whether another package has a method for the function in a term.
+_is_model(t) = false
+_is_model(t::FunctionTerm) = which(
+    read_term, Tuple{typeof(t.f), Tuple, NamedTuple, Nothing}
+) !== which(read_term, Tuple{typeof(log), Tuple, NamedTuple, Nothing})
 
 function _groups(t::FunctionTerm, known)
     slope, group = t.args
@@ -265,6 +291,10 @@ function _groups(t::FunctionTerm, known)
                 "by two, add a column that joins them"
         )
     )
+    if slope isa FunctionTerm
+        term = _model_term(slope, known, group.sym)
+        return term === nothing ? _throw_slope(group.sym, t) : term
+    end
     name, x = _slope(slope, group.sym, t)
     return name => Groups(x, group.sym, unique(known[group.sym]))
 end

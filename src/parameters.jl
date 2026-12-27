@@ -1,0 +1,96 @@
+# Checking parameters and reading them from one vector. Everything works from
+# a `Parameter`, or a named tuple of them for one term.
+
+# == checking the parameters of a call ==
+
+# `name` is a symbol, or a tuple of the term and its parameter. It becomes text
+# only in an error, as this runs on every call.
+_check(::Parameter{0}, x::Real, name) = _refuse_own_derivative(x)
+function _check(p::Parameter{N}, x::AbstractArray{<:Any, N}, name) where {N}
+    size(x) == p.size || _throw_size(p, x, name)
+    return _refuse_own_derivative(x)
+end
+_check(p::Parameter, x, name) = _throw_kind(p, name)
+function _check(ps::NamedTuple{K}, θ, name) where {K}
+    _has_names(θ, Val(K)) || _throw_names(ps, name)
+    foreach(
+        (p, x, k) -> _check(p, x, (name, k)), values(ps),
+        values(NamedTuple{K}(θ)), K
+    )
+    return nothing
+end
+_has_names(θ, ::Val) = false
+_has_names(::NamedTuple{A}, ::Val{K}) where {A, K} =
+    length(A) == length(K) && all(in(A), K)
+
+@noinline _throw_size(p, x, name) = throw(
+    DimensionMismatch(
+        "`$(_name_text(name))` has size $(_size_text(size(x))), and the " *
+            "formula needs $(_size_text(p.size))"
+    )
+)
+@noinline _throw_kind(p, name) = throw(
+    ArgumentError("`$(_name_text(name))` has to be " * _kind_text(p))
+)
+@noinline _throw_names(ps, name) = throw(
+    ArgumentError("`$(_name_text(name))` needs " * _shape_text(ps))
+)
+_name_text(name) = string(name)
+_name_text(name::Tuple) = join(name, ".")
+_size_text(size) = join(size, " × ")
+_kind_text(::Parameter{0}) = "one number"
+_kind_text(p::Parameter{1}) = "a vector of length $(only(p.size))"
+_kind_text(p::Parameter) = "an array of size " * _size_text(p.size)
+_shape_text(::Parameter{0}) = "1 number"
+_shape_text(p::Parameter) =
+    p.size == (1,) ? "[1 number]" : "[$(_size_text(p.size)) numbers]"
+_shape_text(ps::NamedTuple) = string(
+    "(", length(ps) == 1 ? "; " : "",
+    join(("$k = $(_shape_text(p))" for (k, p) in pairs(ps)), ", "), ")"
+)
+
+# Enzyme forward can take a constant for its own derivative before a call
+# reaches this package, and then gives a wrong gradient. The EnzymeCore
+# extension has a rule here that throws. `donotdelete` keeps the call.
+@noinline _refuse_own_derivative(x) = (Base.donotdelete(x); nothing)
+
+# == reading them from one vector ==
+
+# The numbers among the priors, which a fit holds fixed, with an entry for
+# every parameter that is `nothing` for one to estimate.
+_held(::Parameter, given) = _number(given)
+_held(ps::NamedTuple{K}, given) where {K} =
+    NamedTuple{K}(map(k -> _held(ps[k], _given(given, k)), K))
+_given(::Nothing, k) = nothing
+_given(given::NamedTuple, k) = get(given, k, nothing)
+_number(x::Real) = x
+_number(x::AbstractArray{<:Real}) = collect(float(x))
+_number(x) = nothing
+
+# The parameters from one vector that holds those that are estimated, in the
+# order of the formula.
+_unflatten(E, x) = first(_read(E.parameters, E.held, x, firstindex(x)))
+
+function _read(ps::NamedTuple{K}, held::NamedTuple{K}, x, i) where {K}
+    θ, j = _take(values(ps), values(held), x, i)
+    return NamedTuple{K}(θ), j
+end
+_take(::Tuple{}, ::Tuple{}, x, i) = (), i
+function _take(ps::Tuple, held::Tuple, x, i)
+    θ, j = _read(first(ps), first(held), x, i)
+    rest, k = _take(Base.tail(ps), Base.tail(held), x, j)
+    return (θ, rest...), k
+end
+_read(::Parameter{0}, ::Nothing, x, i) = x[i], i + 1
+function _read(p::Parameter{1}, ::Nothing, x, i)
+    n = only(p.size)
+    return x[i:(i + n - 1)], i + n
+end
+function _read(p::Parameter, ::Nothing, x, i)
+    n = prod(p.size)
+    return reshape(x[i:(i + n - 1)], p.size), i + n
+end
+_read(::Parameter, held::Real, x, i) = held, i
+# A copy, as Enzyme needs runtime activity for a constant array of the caller
+# beside the parameters.
+_read(::Parameter, held::AbstractArray, x, i) = copy(held), i

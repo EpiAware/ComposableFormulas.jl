@@ -5,34 +5,33 @@ receives the number for each row.
 """
 module ComposableFormulasDistributionsInferenceExt
 
-using ComposableFormulas: Effects, _unflatten, priors
+using ComposableFormulas: Effects, Parameter, _unflatten, priors
 using Distributions: Distribution, UnivariateDistribution, mean, median,
     product_distribution
 import DistributionsInference: parameter_rows, reconstruct_rows
 
-const _LINE = (-Inf, Inf)
+parameter_rows(E::Effects) = _rows((), priors(E), E.parameters)
 
-function parameter_rows(E::Effects)
-    return reduce(
-        vcat, _rows(name, prior) for (name, prior) in pairs(priors(E))
-    )
+_rows(name, priors::NamedTuple, ps::NamedTuple) = reduce(
+    vcat, _rows((name..., k), priors[k], ps[k]) for k in keys(ps)
+)
+function _rows(name, prior, p::Parameter)
+    return [
+        (;
+            name = Symbol(join(name, ".")), value = _centre(prior),
+            prior = _joint(prior), support = (p.lower, p.upper),
+        ),
+    ]
 end
 
-_rows(name, prior) = [_row(name, prior, _LINE)]
-_rows(name, prior::NamedTuple) = [
-    _row(Symbol(name, ".σ"), prior.σ, (0.0, Inf)),
-    _row(Symbol(name, ".z"), prior.z, _LINE),
-]
-_row(name, prior::Distribution, support) =
-    (; name, value = _centre(prior), prior, support)
-_row(name, priors::AbstractVector{<:Distribution}, support) = (;
-    name, value = map(_centre, priors), prior = product_distribution(priors),
-    support,
-)
-_row(name, value, support) = (; name, value, prior = nothing, support)
-
+# A number is fixed, so it has no prior.
+_joint(prior::Distribution) = prior
+_joint(priors::AbstractArray{<:Distribution}) = product_distribution(priors)
+_joint(value) = nothing
 _centre(prior::UnivariateDistribution) = median(prior)
-_centre(prior) = mean(prior)
+_centre(prior::Distribution) = mean(prior)
+_centre(priors::AbstractArray{<:Distribution}) = map(_centre, priors)
+_centre(value) = value
 
 reconstruct_rows(E::Effects, x::AbstractVector) = E(_unflatten(E, x))
 

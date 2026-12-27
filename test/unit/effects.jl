@@ -124,10 +124,10 @@ end
     @test_throws "place = (σ = 1 number, z = [2 numbers])" R((; fixed))
     @test_throws "place = (σ" R((; fixed, place = (; σ = 1.0, z), extra = 1))
     @test_throws "fixed = [2 numbers]" R(fixed)
-    @test_throws "`fixed` has length 1" R(
+    @test_throws "`fixed` has size 1" R(
         (fixed = [1.0], place = (; σ = 1.0, z))
     )
-    @test_throws "`place.z` has length 1" R(
+    @test_throws "`place.z` has size 1" R(
         (; fixed, place = (σ = 1.0, z = [1.0]))
     )
     @test_throws "`place` needs" R((; fixed, place = z))

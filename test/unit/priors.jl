@@ -110,13 +110,13 @@ end
     given(; kwargs...) =
         priors(effects(formula, people; priors = NamedTuple(kwargs)))
     @test_throws "a prior for `plaec`" given(; plaec = (; σ = Exponential()))
-    @test_throws "a named tuple with `σ`" given(; place = Normal())
+    @test_throws "a named tuple, as in `place = " given(; place = Normal())
     @test_throws "a prior for `place.s`" given(; place = (; s = Exponential()))
     @test_throws "cannot go below 0" given(; place = (; σ = Normal()))
-    @test_throws "cannot be below 0" given(; place = (; σ = -1.0))
+    @test_throws "cannot go below 0" given(; place = (; σ = -1.0))
     @test_throws "needs 3" given(; fixed = [Normal(), Normal()])
     @test_throws "needs 3" given(; fixed = MvNormal([0.0, 0.0], [1.0 0; 0 1]))
-    @test_throws "a vector of 3 numbers" given(; fixed = 1.0)
+    @test_throws "an array of 3 numbers" given(; fixed = 1.0)
     @test_throws "is a named tuple" effects(
         formula, people; priors = Normal()
     )

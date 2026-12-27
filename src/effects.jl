@@ -2,7 +2,7 @@
 struct Info
     formula::FormulaTerm
     rows::Int
-    readers::NamedTuple
+    terms::NamedTuple
     priors::NamedTuple
     by::Any
 end
@@ -13,7 +13,7 @@ function from parameters to one number for each row.
 
 `coefnames(R)` names the parameters.
 It holds the `parts` of the formula as numbers, the `inverse` of the link, the
-parameters `held` fixed in a fit, the `arrangement` of the numbers, and in
+size and range of the `parameters`, those `held` fixed in a fit, the `arrangement` of the numbers, and in
 `info` the formula, names and priors it was built from.
 
 # Examples
@@ -31,11 +31,15 @@ R((; fixed = [0.0, log(2)]))
  2.0
 ```
 """
-struct Effects{N, P <: Tuple, F, H <: NamedTuple{N}, A}
+struct Effects{
+        N, P <: Tuple, F, Q <: NamedTuple{N}, H <: NamedTuple{N}, A,
+    }
     "The numbers of each part of the formula."
     parts::NamedTuple{N, P}
     "The inverse of the link on the left side."
     inverse::F
+    "The size and range of each parameter."
+    parameters::Q
     "The parameters a fit holds fixed, with `nothing` for the others."
     held::H
     "Whether the numbers are given by row, as an array or as one number."
@@ -45,45 +49,35 @@ struct Effects{N, P <: Tuple, F, H <: NamedTuple{N}, A}
 end
 
 # `table` is the one the user gave, as a single row gives a single number.
-function _effects(readers, inverse, formula, table, priors, by)
+function _effects(terms, inverse, formula, table, priors, by)
     single = _is_row(table)
     data = single ? _columns(formula, [table]) : _columns(formula, table; by)
     arrangement = single ? AsNumber() : _arrangement(by, data)
-    parts = map(p -> _numbers(p, data), readers)
-    held = NamedTuple(
-        name => _held(p, get(priors, name, nothing))
-            for (name, p) in pairs(readers)
+    ps = map(parameters, terms)
+    _check_priors(priors, ps)
+    return Effects(
+        map(t -> at_rows(t, data), terms), inverse, ps, _held(ps, priors),
+        arrangement, Info(formula, length(first(data)), terms, priors, by)
     )
-    info = Info(formula, length(first(data)), readers, priors, by)
-    return Effects(parts, inverse, held, arrangement, info)
 end
 
 @inline function (E::Effects{N})(θ::NamedTuple) where {N}
-    _check_parameters(E, θ)
-    parts = map(_values, values(E.parts), values(NamedTuple{N}(θ)), N)
-    η = foldl((a, b) -> Base.broadcasted(+, a, b), parts)
+    _has_names(θ, Val(N)) || _throw_parameters(E)
+    given = values(NamedTuple{N}(θ))
+    foreach(_check, values(E.parameters), given, N)
+    each = map(row_effects, values(E.parts), given)
+    η = foldl((a, b) -> Base.broadcasted(+, a, b), each)
     x = Base.materialize(Base.broadcasted(E.inverse, η))
     return _arrange(E.arrangement, x)
 end
 (E::Effects)(θ) = _throw_parameters(E)
 
-function _check_parameters(E::Effects{N}, ::NamedTuple{K}) where {N, K}
-    length(N) == length(K) && all(in(K), N) || _throw_parameters(E)
-    return nothing
-end
-
-@noinline function _throw_parameters(E::Effects)
-    shapes = (_shape(name, part) for (name, part) in pairs(E.parts))
-    throw(
-        ArgumentError(
-            "the parameters of this formula are (; " * join(shapes, ", ") *
-                "), and `coefnames` names them"
-        )
+@noinline _throw_parameters(E::Effects) = throw(
+    ArgumentError(
+        "the parameters of this formula are " * _shape_text(E.parameters) *
+            ", and `coefnames` names them"
     )
-end
-_shape(name, p::FixedNumbers) = "$name = [$(_count(size(p.X, 2)))]"
-_shape(name, p::GroupNumbers) = "$name = (σ = 1 number, z = [$(_count(p.n))])"
-_count(n) = n == 1 ? "1 number" : "$n numbers"
+)
 
 @doc raw"""
 The names of the parameters of `E`, a named tuple with an entry for each part
@@ -109,4 +103,4 @@ coefnames(R)
 (fixed = ["(Intercept)", "age: adult"], place = [:north, :south])
 ```
 """
-StatsModels.coefnames(E::Effects) = map(_names, E.info.readers)
+StatsModels.coefnames(E::Effects) = map(labels, E.info.terms)
