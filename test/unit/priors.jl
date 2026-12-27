@@ -1,5 +1,5 @@
 @testsnippet Fitting begin
-    using ComposableFormulas: priors
+    using ComposableFormulas: effects, priors
     using Distributions, DistributionsInference, StatsModels
     using DistributionsInference: from_inference, logdensity,
         reconstruct_rows, to_logdensity, to_parameters, to_turing, to_wren
@@ -122,7 +122,8 @@ end
     )
     # Without Distributions, the error names it.
     script = """
-    using ComposableFormulas, StatsModels
+    using ComposableFormulas: ComposableFormulas, effects
+    using StatsModels
     R = effects(@formula(log(R) ~ 1), [(; place = 1)])
     try
         ComposableFormulas.priors(R)

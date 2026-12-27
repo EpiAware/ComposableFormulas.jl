@@ -28,8 +28,11 @@ fixed effect compares each with the first.
 A column after `|` holds groups whatever its type.
 
 To estimate only some of the parameters, hold the others fixed with `priors`.
-With Enzyme in forward mode a global variable passed among the parameters gives
-an error unless it is `const`.
+With Enzyme, a function that holds effects in a local variable needs
+`AutoEnzyme(; function_annotation = Enzyme.Const)`, as one that holds any
+other array does.
+In forward mode a global variable passed among the parameters gives an error
+unless it is `const`.
 If only one number is estimated, Enzyme can instead give a wrong gradient for a
 global `σ`, without an error.
 
@@ -61,7 +64,8 @@ vector.
 # Examples
 
 ```jldoctest
-using ComposableFormulas, StatsModels
+using ComposableFormulas: effects
+using StatsModels
 
 people = [(; age, place) for place in (:n, :s) for age in (:child, :adult)]
 R = effects(@formula(log(R) ~ 1 + age + (1 | place)), people)
@@ -80,7 +84,8 @@ round.(R(θ); digits = 2)
 With `by`, the numbers form an array:
 
 ```jldoctest
-using ComposableFormulas, StatsModels
+using ComposableFormulas: effects
+using StatsModels
 
 table = [(; place, day) for place in (:north, :south) for day in 1:3]
 R = effects(@formula(mu ~ 0 + place + day), table; by = (:place, :day))
@@ -96,7 +101,8 @@ R((; fixed = [10, 20, 1]))
 The same effects for one person:
 
 ```jldoctest
-using ComposableFormulas, StatsModels
+using ComposableFormulas: effects
+using StatsModels
 
 people = [(; age) for age in (:child, :adult)]
 R = effects(@formula(log(R) ~ 1 + age), people)
@@ -319,14 +325,13 @@ _slope(slope, group, t) = _throw_slope(group, t)
     logit(p)
 
 The log odds of a share `p`, for the left side of a formula whose values lie
-between 0 and 1.
-
-It is the function of LogExpFunctions.jl.
+between 0 and 1, from LogExpFunctions.jl.
 
 # Examples
 
 ```jldoctest
-using ComposableFormulas, StatsModels
+using ComposableFormulas: effects, logit
+using StatsModels
 
 p = effects(@formula(logit(p) ~ 1), [(; age = :child)])
 p((; fixed = [logit(0.25)]))

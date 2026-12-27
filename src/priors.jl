@@ -21,8 +21,8 @@ This needs Distributions.jl loaded.
 # Examples
 
 ```jldoctest
-using ComposableFormulas, StatsModels, Distributions
-using ComposableFormulas: priors
+using ComposableFormulas: effects, priors
+using StatsModels, Distributions
 
 table = [(; place) for place in (:north, :south)]
 R = effects(

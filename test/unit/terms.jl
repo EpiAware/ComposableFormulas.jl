@@ -1,6 +1,6 @@
 # A random walk, written as another package would.
 @testsnippet Walks begin
-    using ComposableFormulas: ComposableFormulas, Parameter
+    using ComposableFormulas: ComposableFormulas, Parameter, effects
     using Distributions, StatsModels
 
     struct Walk
@@ -86,7 +86,7 @@ end
     @test R((; fixed = [2.0]))[end] == 4.0
 end
 
-@testitem "a term has priors and is fitted like the others" setup = [Walks] begin
+@testitem "a term has priors and is fitted like others" setup = [Walks] begin
     using ComposableFormulas: priors
     using DistributionsInference
     using DistributionsInference: logdensity, reconstruct_rows, to_logdensity

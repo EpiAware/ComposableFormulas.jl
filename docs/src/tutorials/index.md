@@ -6,25 +6,29 @@ The risk of death rises with age.
 `effects` turns that sentence, written as a formula, into a function that gives a risk for each row of a table.
 
 ```@example first
-using ComposableFormulas, StatsModels
+using ComposableFormulas: effects, logit
+using StatsModels
 
 ages = [(; age) for age in (:child, :adult, :old)]
 p = effects(@formula(logit(p) ~ 1 + age), ages)
 ```
 
 `coefnames` says what each parameter is.
-The first is the risk for a child, on the logit scale, and the others compare each age with a child.
 
 ```@example first
 coefnames(p)
 ```
+
+The first is the risk for a child, on the logit scale, and the others compare each age with a child.
+`fixed` has a number for each.
 
 ```@example first
 risk = p((; fixed = [logit(0.01), 1.5, 3.5]))
 round.(risk; digits = 3)
 ```
 
-The effects add up on the logit scale, so the risks stay between 0 and 1.
+These are the risks for a child, an adult and an older person.
+The effects add up on the logit scale, so they stay between 0 and 1.
 
 ## Where to go next
 
