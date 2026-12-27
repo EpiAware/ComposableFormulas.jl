@@ -29,12 +29,14 @@ end
     test_working_backend("Enzyme forward")
     @test FreshProcess.gradient_is_right("AutoEnzyme(; mode = Enzyme.Forward)")
     @test FreshProcess.part_is_right("AutoEnzyme(; mode = Enzyme.Forward)")
+    @test FreshProcess.part_is_right_with_runtime_activity("Forward")
 end
 
 @testitem "Enzyme reverse gradients (marginal)" tags = [:ad, :enzyme, :enzyme_reverse] setup = [ADHelpers, FreshProcess] begin
     test_working_backend("Enzyme reverse")
     @test FreshProcess.gradient_is_right("AutoEnzyme(; mode = Enzyme.Reverse)")
     @test FreshProcess.part_is_right("AutoEnzyme(; mode = Enzyme.Reverse)")
+    @test FreshProcess.part_is_right_with_runtime_activity("Reverse")
 end
 
 @testitem "Mooncake reverse gradients (marginal)" tags = [:ad, :mooncake, :mooncake_reverse] setup = [ADHelpers, FreshProcess] begin
@@ -110,43 +112,60 @@ end
     # Whether the gradient is right, or an error instead of a wrong one.
     function right_or_refused(loss, backend)
         try
-            right(loss, backend)
+            return right(loss, backend)
         catch e
-            refusal = Union{ArgumentError, Enzyme.Compiler.EnzymeError}
-            e isa refusal || rethrow()
-            true
+            e isa Union{ArgumentError, Enzyme.Compiler.EnzymeError} || rethrow()
+            return true
         end
     end
     """
 
+    # Losses in which only some parameters are estimated.
+    const PARTS = """
+    σ, z, fixed = 0.3, [0.5, -0.4], [0.2, -0.1, 0.3]
+    losses = (
+        x -> sum(R((fixed = x[1:3], place = (σ = 0.3, z = z)))),
+        x -> sum(R((fixed = x[1:3], place = (σ = σ, z = x[5:6])))),
+        x -> sum(R((; fixed, place = (σ = exp(x[4]), z = x[5:6])))),
+        x -> sum(R((; fixed, place = (; σ = exp(x[4]), z)))),
+    )
+    """
+
     function gradient_is_right(backend)
-        script = SETUP * """
-            parameters(x) = (fixed = x[1:3], place = (σ = exp(x[4]), z = x[5:6]))
-            loss(x) = sum(abs2, R(parameters(x)))
-            right(loss, $backend) || exit(1)
-            """
-        return _succeeds(script)
+        return _succeeds(
+            SETUP * """
+                parameters(x) = (fixed = x[1:3], place = (σ = exp(x[4]), z = x[5:6]))
+                loss(x) = sum(abs2, R(parameters(x)))
+                right(loss, $backend) || exit(1)
+                """
+        )
     end
 
-    # Only some parameters are estimated.
     function part_is_right(backend)
         check = occursin("Enzyme", backend) ? "right_or_refused" : "right"
-        script = SETUP * """
+        return _succeeds(
+            SETUP * PARTS * """
                 using Distributions, DistributionsInference
-                σ, z, fixed = 0.3, [0.5, -0.4], [0.2, -0.1, 0.3]
-                for loss in (
-                        x -> sum(R((fixed = x[1:3], place = (σ = 0.3, z = z)))),
-                        x -> sum(R((fixed = x[1:3], place = (σ = σ, z = x[5:6])))),
-                        x -> sum(R((; fixed, place = (σ = exp(x[4]), z = x[5:6])))),
-                    )
-                    $check(loss, $backend) || exit(1)
-                end
-                held = effects(formula, people; priors = (; place = (σ = σ, z = z)))
+                all(loss -> $check(loss, $backend), losses) || exit(1)
+                held = effects(formula, people; priors = (; place = (; σ, z)))
                 rows = DistributionsInference.reconstruct_rows
-            only_fixed(x) = sum(rows(held, x[1:3]))
+                only_fixed(x) = sum(rows(held, x[1:3]))
                 right(only_fixed, $backend) || exit(1)
                 """
-        return _succeeds(script)
+        )
+    end
+
+    # With runtime activity Enzyme follows an array that is constant, so only a
+    # constant `σ` is refused.
+    function part_is_right_with_runtime_activity(mode)
+        return _succeeds(
+            SETUP * PARTS * """
+                mode = Enzyme.set_runtime_activity(Enzyme.$mode)
+                backend = AutoEnzyme(; mode)
+                all(loss -> right_or_refused(loss, backend), losses) || exit(1)
+                all(loss -> right(loss, backend), losses[3:4]) || exit(1)
+                """
+        )
     end
 
     function _succeeds(script)

@@ -5,7 +5,8 @@
 #
 # ## R for each place and day
 #
-# In a *renewal model* the infections on a day come from those on the days before, weighted by the generation time and multiplied by R.
+# In a *renewal model* the infections on a day come from those on earlier days.
+# The generation time weights the earlier days, and R multiplies the result.
 # It takes R as a matrix, with a row for each place and a column for each day.
 # `by` arranges the numbers of a formula in that way.
 
@@ -50,6 +51,7 @@ draw(
     facet = (; linkyaxes = :none), figure = (; size = (700, 500))
 )
 
-# Infections in each place peak a little after its R falls below 1.
+# R in the South falls below 1 after about 44 days, and infections there stop growing at about the same time.
+# In the North R stays above 1, and infections keep growing.
 #
 # To estimate the effects from data, put the renewal inside the likelihood of [a fit](@ref fitting), which gets the same matrix.
