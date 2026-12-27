@@ -5,7 +5,8 @@
 #
 # ## R for each place and day
 #
-# In a *renewal model* the infections on a day come from those on the days before, weighted by the generation time and multiplied by R.
+# In a *renewal model* the infections on a day come from those on earlier days.
+# The generation time weights the earlier days, and R multiplies the result.
 # It takes R as a matrix, with a row for each place and a column for each day.
 # `by` arranges the numbers of a formula in that way.
 
