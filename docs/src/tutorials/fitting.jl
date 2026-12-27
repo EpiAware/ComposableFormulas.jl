@@ -8,7 +8,8 @@
 #
 # We choose the effects, and draw the deaths among 300 cases of each age in each place.
 
-using ComposableFormulas, StatsModels, Distributions
+using ComposableFormulas: effects, logit
+using StatsModels, Distributions
 using DataFramesMeta, AlgebraOfGraphics, CairoMakie
 using StableRNGs: StableRNG
 
@@ -111,10 +112,5 @@ draw(
 )
 
 # Each place borrows from the others, so the fit is closer to the true risks than the shares are.
-# This is the average distance from the truth, in percentage points, for each.
-
-middle = 100 .* median.(eachrow(fits))
-distance(x) = round(mean(abs.(x .- summary.truth)); digits = 2)
-(fit = distance(middle), share = distance(summary.share))
-
+#
 # To get the risk for other rows, use the same chain with `from_inference(effects(risk, table), chain; each = true)`.

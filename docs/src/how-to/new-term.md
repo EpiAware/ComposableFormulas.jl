@@ -10,8 +10,8 @@ Here a random walk becomes a term.
 The user makes the model beside the formula, and calls it on a column.
 
 ```@example term
-using ComposableFormulas, StatsModels
-using ComposableFormulas: ComposableFormulas, Parameter
+using ComposableFormulas: ComposableFormulas, Parameter, effects
+using StatsModels
 
 struct Walk end        # the model
 

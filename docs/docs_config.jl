@@ -164,6 +164,8 @@ const LINKCHECK_IGNORE = Regex[]
 # e.g. rewriting an absolute docs URL to an in-site `@ref`.
 const INDEX_REWRITES = Pair{String, String}[
     "https://composableformulas.epiaware.org/dev/tutorials/" => "@ref tutorials",
+    # The home page draws this figure itself.
+    "![R for each age and place](docs/src/assets/readme-effects.png)" => "",
 ]
 
 # Whether README ```julia blocks become runnable `@example readme` blocks on

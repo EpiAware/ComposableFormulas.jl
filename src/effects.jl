@@ -11,16 +11,24 @@ end
 The effects that [`effects`](@ref) builds from a formula and a table: a
 function from parameters to one number for each row.
 
-`coefnames(R)` names the parameters.
-It holds the `parts` of the formula as numbers, the `inverse` of the link, the
-size and range of the `parameters`, those `held` fixed in a fit, the
-`arrangement` of the numbers, and in `info` the formula, names and priors it
-was built from.
+Call it as `R(θ)`, where `θ` is a named tuple with an entry for each part of
+the formula:
+
+- `fixed`, a vector with a number for each fixed effect.
+- `place = (σ, z)` for a group `(1 | place)`, where `σ` is how much places
+  differ and `z` has a number for each place.
+- the name that the user gave a term of another package, with its parameters.
+
+`coefnames(R)` says what each number in `fixed` and `z` is.
+
+The fields are internal: `parts`, `inverse`, `parameters`, `held`,
+`arrangement` and `info`.
 
 # Examples
 
 ```jldoctest
-using ComposableFormulas, StatsModels
+using ComposableFormulas: effects
+using StatsModels
 
 R = effects(@formula(log(R) ~ 1 + age), [(; age = :child), (; age = :adult)])
 R((; fixed = [0.0, log(2)]))
@@ -93,7 +101,8 @@ of `place.z`.
 # Examples
 
 ```jldoctest
-using ComposableFormulas, StatsModels
+using ComposableFormulas: effects
+using StatsModels
 
 table = [(age = :child, place = :north), (age = :adult, place = :south)]
 R = effects(@formula(log(R) ~ 1 + age + (1 | place)), table)

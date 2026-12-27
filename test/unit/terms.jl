@@ -1,6 +1,6 @@
 # A random walk, written as another package would.
 @testsnippet Walks begin
-    using ComposableFormulas: ComposableFormulas, Parameter
+    using ComposableFormulas: ComposableFormulas, Parameter, effects
     using Distributions, StatsModels
 
     struct Walk
@@ -87,7 +87,7 @@ end
 end
 
 @testitem "a term can tell the table from `levels`" begin
-    using ComposableFormulas: ComposableFormulas, Parameter
+    using ComposableFormulas: ComposableFormulas, Parameter, effects
     using StatsModels
 
     # A slope from the average of the days in the table.
@@ -123,7 +123,7 @@ end
     @test each.info.terms.line_place == CentredTerm(:place, 6.0, 5)
 end
 
-@testitem "a term has priors and is fitted like the others" setup = [Walks] begin
+@testitem "a term has priors and is fitted like others" setup = [Walks] begin
     using ComposableFormulas: priors
     using DistributionsInference
     using DistributionsInference: logdensity, reconstruct_rows, to_logdensity

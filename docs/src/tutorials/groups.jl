@@ -5,10 +5,11 @@
 #
 # ## A table and a formula
 #
-# Each row of the table is one group of people.
+# Each row of the table is an age and a place, and the formula gives a number for each row.
 # Any Tables.jl table works, such as a `DataFrame`.
 
-using ComposableFormulas, StatsModels
+using ComposableFormulas: effects
+using StatsModels
 using DataFramesMeta, AlgebraOfGraphics, CairoMakie
 
 people = DataFrame(
@@ -27,12 +28,15 @@ bars(df) = draw(
 
 # ## Fixed effects
 #
-# With `log(R)` on the left, the effects add up on the log scale, so each one multiplies R.
-# The first value of a group is the one the others are compared with.
+# The function on the left side is the *link*, the scale on which the effects add up.
+# With `log(R)` that is the log scale, so each effect multiplies R.
+# A column that is not numbers, such as age, puts the rows into groups.
+# The first group is the one the others are compared with, and its value is the intercept.
 
 R = effects(@formula(log(R) ~ 1 + age), people)
 coefnames(R)
 
+# `fixed` has a number for each of these names.
 # Here R is 1.5 for a child, and adults and older people have 0.8 and 0.5 times that.
 
 fixed = [log(1.5), log(0.8), log(0.5)]
@@ -45,6 +49,7 @@ bars(@transform(people, :R = R((; fixed))))
 # `(1 | place)` gives each place its own effect, `σ * z`.
 # `z` has a number for each place, and `σ` is how much places differ.
 # In a [fit](@ref fitting) `z` has a standard normal prior, which makes places similar to each other, and `σ` is learnt from the data.
+# When the groups are branches of a [ComposedDistributions](https://composeddistributions.epiaware.org/dev/) tree and not rows of a table, its `pool` does the same.
 
 R = effects(@formula(log(R) ~ 1 + age + (1 | place)), people)
 z = [-1.0, 0.5, 1.5, 0.0]
@@ -75,7 +80,7 @@ bars(@transform(people, :R = interaction((; fixed = log.(R_pair)))))
 # ## Slopes
 #
 # A column of numbers has a slope.
-# `(week | place)` gives each place a slope of its own, and `(1 | place)` its own level.
+# `(week | place)` gives each place a slope of its own, and `(1 | place)` an intercept of its own.
 
 weeks = DataFrame(
     [(; place, week) for place in ["North", "South", "West"] for week in 0:12]
@@ -94,12 +99,12 @@ draw(
 )
 
 # R falls everywhere, and fastest in the West, where it starts highest.
-# The levels and the slopes are independent, unlike `(1 + week | place)` in lme4.
+# The intercepts and the slopes are independent, unlike `(1 + week | place)` in lme4.
 #
 # ## Other rows
 #
-# A line list has a row for each person, and the results are wanted for each group.
-# `levels` holds every group, so that one with nobody in it keeps its place.
+# A line list has a row for each person, and the results are wanted for each age and place.
+# `levels` holds every age and place, including those of nobody in the line list.
 
 linelist = DataFrame(
     age = ["Old", "Child", "Old"], place = ["West", "North", "North"]
@@ -110,8 +115,8 @@ delay = effects(
 θ_delay = (fixed = [1.0, 0.2, 0.5], place = (σ = 0.3, z))
 delay(θ_delay)
 
-# `effects(delay, people)` is the same effects with a row for each group, and takes the same parameters.
-# `mu` is the log of the median delay.
+# These are the three people, and `mu` is the log of the median delay.
+# `effects(delay, people)` is the same effects for every age and place, and takes the same parameters.
 
 by_group = effects(delay, people)
 draw(
@@ -122,8 +127,4 @@ draw(
     ) * visual(Scatter)
 )
 
-# Every group has a delay, including those with nobody in the line list.
-#
-# ## Gradients with Enzyme
-#
-# A function that holds effects in a local variable needs `AutoEnzyme(; function_annotation = Enzyme.Const)`, as one that holds any other array does.
+# Every age and place has a delay, including those of nobody in the line list.

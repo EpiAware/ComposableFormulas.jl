@@ -5,7 +5,8 @@ formula over a table.
 # Examples
 
 ```jldoctest
-using ComposableFormulas, StatsModels
+using ComposableFormulas: effects
+using StatsModels
 
 people = [(; age, place) for place in (:n, :s) for age in (:child, :adult)]
 R = effects(@formula(log(R) ~ 1 + age + (1 | place)), people)
@@ -35,9 +36,10 @@ using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS,
 include("docstrings.jl")
 
 # `logit` is the function of LogExpFunctions, for the left side of a formula.
-export effects, logit
-public Effects, priors, Parameter, read_term, parameters, at_rows, row_effects,
-    labels
+# `effects` is not exported, as Effects.jl exports the same name.
+export logit
+public effects, Effects, priors, Parameter, read_term, parameters, at_rows,
+    row_effects, labels
 
 include("terms.jl")
 include("parameters.jl")

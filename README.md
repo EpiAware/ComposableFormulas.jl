@@ -36,7 +36,8 @@ Here the reproduction number R depends on age, and differs between places.
 `effects` reads the formula and the table, and returns a function.
 
 ```julia
-using ComposableFormulas, StatsModels
+using ComposableFormulas: effects
+using StatsModels
 
 people = [(; age, place) for place in (:north, :south) for age in (:child, :adult, :old)]
 R = effects(@formula(log(R) ~ 1 + age + (1 | place)), people)
@@ -44,7 +45,7 @@ R = effects(@formula(log(R) ~ 1 + age + (1 | place)), people)
 coefnames(R)    # what each parameter is
 ```
 
-`fixed` holds an effect for each name, and `place` how much places differ, `σ`, with a number for each place, `z`.
+`fixed` has one number for each name above, and `place` has `σ`, how much places differ, and `z`, one number for each place.
 The left side, `log(R)`, says that the effects add up on the log scale.
 
 ```julia
@@ -67,6 +68,8 @@ draw(
         visual(BarPlot)
 )
 ```
+
+![R for each age and place](docs/src/assets/readme-effects.png)
 
 ## Related packages
 

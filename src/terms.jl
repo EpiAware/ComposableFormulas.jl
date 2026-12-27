@@ -88,8 +88,8 @@ more.
 A term that repeats every few days, with a number for each day of the cycle:
 
 ```jldoctest
-using ComposableFormulas, StatsModels
-using ComposableFormulas: Parameter
+using ComposableFormulas: Parameter, effects
+using StatsModels
 
 struct Cycle
     period::Int

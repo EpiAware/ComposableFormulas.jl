@@ -118,7 +118,8 @@ end
 # user runs a file.
 @testmodule FreshProcess begin
     const SETUP = """
-    using ComposableFormulas, StatsModels, ADTypes
+    using ComposableFormulas: effects
+    using StatsModels, ADTypes
     using ForwardDiff, Mooncake, ReverseDiff
     using DifferentiationInterface: gradient
     using Enzyme: Enzyme

@@ -10,7 +10,8 @@
 # It takes R as a matrix, with a row for each place and a column for each day.
 # `by` arranges the numbers of a formula in that way.
 
-using ComposableFormulas, StatsModels
+using ComposableFormulas: effects
+using StatsModels
 using DataFramesMeta, AlgebraOfGraphics, CairoMakie
 
 days = 1:60

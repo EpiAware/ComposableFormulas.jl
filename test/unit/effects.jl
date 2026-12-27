@@ -1,4 +1,5 @@
 @testitem "effects match a loop written by hand" begin
+    using ComposableFormulas: effects
     using StatsModels
 
     table = [
@@ -25,6 +26,7 @@
 end
 
 @testitem "a vector of named tuples keeps the order of its rows" begin
+    using ComposableFormulas: effects
     using StatsModels, Tables
 
     rows = [
@@ -42,6 +44,7 @@ end
 end
 
 @testitem "a table without rows gives no numbers" begin
+    using ComposableFormulas: effects
     using StatsModels
 
     table = [(; age, x = 1.0) for age in (:child, :adult)]
@@ -54,6 +57,7 @@ end
 end
 
 @testitem "the left side sets the link" begin
+    using ComposableFormulas: effects
     using StatsModels
 
     table = [(; x = 0.5), (; x = -2.0)]
@@ -66,6 +70,7 @@ end
 end
 
 @testitem "groups are in the order they first appear in `levels`" begin
+    using ComposableFormulas: effects
     using StatsModels
 
     people = [(; age, place) for place in (:n, :s) for age in (:old, :child)]
@@ -82,6 +87,7 @@ end
 end
 
 @testitem "StatsModels terms work as they do there" begin
+    using ComposableFormulas: effects
     using StatsModels
 
     table = (
@@ -101,6 +107,7 @@ end
 end
 
 @testitem "the values are type stable and keep the parameters' type" begin
+    using ComposableFormulas: effects
     using StatsModels
 
     table = [(; g, x = 0.5) for g in (:a, :b)]
@@ -113,6 +120,7 @@ end
 end
 
 @testitem "errors say what to write" begin
+    using ComposableFormulas: effects
     using StatsModels
 
     table = [
@@ -175,6 +183,7 @@ end
 end
 
 @testitem "effects print as the call that builds them" begin
+    using ComposableFormulas: effects
     using StatsModels
 
     table = [(g = :a, x = 1.0), (g = :b, x = 2.0)]
@@ -187,6 +196,7 @@ end
 end
 
 @testitem "`by` gives an array whatever the order of the rows" begin
+    using ComposableFormulas: effects
     using Dates, StatsModels
 
     start = Date(2026, 1, 1)
@@ -225,6 +235,7 @@ end
 end
 
 @testitem "one row gives one number" begin
+    using ComposableFormulas: effects
     using StatsModels
 
     people = [(; age, place) for place in (:n, :s) for age in (:child, :adult)]
@@ -240,6 +251,7 @@ end
 end
 
 @testitem "terms with many groups match the columns of StatsModels" begin
+    using ComposableFormulas: effects
     using StatsModels
 
     table = [
