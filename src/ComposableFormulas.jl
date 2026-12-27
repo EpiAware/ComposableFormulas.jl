@@ -35,12 +35,19 @@ include("docstrings.jl")
 
 # `logit` is the function of LogExpFunctions, for the left side of a formula.
 export effects, logit
-public Effects
+public Effects, priors
 
 include("parts.jl")
 include("effects.jl")
 include("formula.jl")
+include("priors.jl")
 include("show.jl")
 include("precompile.jl")
+
+# Point a `priors` MethodError at the package that defines it.
+function __init__()
+    Base.Experimental.register_error_hint(_priors_hint, MethodError)
+    return nothing
+end
 
 end # module ComposableFormulas

@@ -39,6 +39,10 @@ rows of that table, with the same parameters.
 # Keyword Arguments
 - `levels`: a table with every value each group can take, for when `table`
   may not have them all.
+- `priors`: priors for a fit, in place of those that [`priors`](@ref) gives.
+  They have the names of the parameters, as in
+  `(fixed = Normal(0, 0.5), place = (; σ = Exponential(0.2)))`.
+  A number in place of a distribution holds that parameter fixed.
 
 # Examples
 
@@ -74,7 +78,7 @@ effects(R, [(; age = :adult)])((; fixed = [0.0, log(2)]))
  2.0
 ```
 """
-function effects(formula::FormulaTerm, table; levels = table)
+function effects(formula::FormulaTerm, table; levels = table, priors = (;))
     inverse = _inverse_link(formula.lhs)
     rhs = formula.rhs isa Tuple ? collect(Any, formula.rhs) : Any[formula.rhs]
     data = _columns(formula, table)
@@ -94,12 +98,14 @@ function effects(formula::FormulaTerm, table; levels = table)
         push!(parts, name => part)
     end
     isempty(parts) && throw(ArgumentError("the formula has no effects"))
-    return _effects(NamedTuple(parts), inverse, formula, data)
+    _check_priors(priors, NamedTuple(parts))
+    return _effects(NamedTuple(parts), inverse, formula, data, priors)
 end
 
 function effects(E::Effects, table)
-    (; formula, readers) = E.info
-    return _effects(readers, E.inverse, formula, _columns(formula, table))
+    (; formula, readers, priors) = E.info
+    data = _columns(formula, table)
+    return _effects(readers, E.inverse, formula, data, priors)
 end
 
 # The left side: a name, or an invertible function of one.

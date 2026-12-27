@@ -32,11 +32,14 @@ pages = [
     "Tutorials" => [
         "Overview" => "tutorials/index.md",
         "Effects of groups" => "tutorials/groups.md",
+        "Fitting a formula" => "tutorials/fitting.md",
     ],
     "Reference" => [
         "Public API" => "lib/public.md",
         "Internal API" => "lib/internals.md",
         "Extensions" => [
+            "Distributions" => "extensions/distributions.md",
+            "Distributions + DistributionsInference" => "extensions/distributions-inference.md",
             "Mooncake" => "extensions/mooncake.md",
         ],
     ],

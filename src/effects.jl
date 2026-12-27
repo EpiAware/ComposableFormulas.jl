@@ -3,6 +3,7 @@ struct Info
     formula::FormulaTerm
     rows::Int
     readers::NamedTuple
+    priors::NamedTuple
 end
 
 @doc raw"""
@@ -10,8 +11,9 @@ The effects that [`effects`](@ref) builds from a formula and a table: a
 function from parameters to one number for each row.
 
 `coefnames(R)` names the parameters.
-It holds the `parts` of the formula as numbers, the `inverse` of the link, and
-in `info` the formula and the names it was built from.
+It holds the `parts` of the formula as numbers, the `inverse` of the link, the
+parameters `held` fixed in a fit, and in `info` the formula, names and priors
+it was built from.
 
 # Examples
 
@@ -28,19 +30,25 @@ R((; fixed = [0.0, log(2)]))
  2.0
 ```
 """
-struct Effects{N, P <: Tuple, F}
+struct Effects{N, P <: Tuple, F, H <: NamedTuple{N}}
     "The numbers of each part of the formula."
     parts::NamedTuple{N, P}
     "The inverse of the link on the left side."
     inverse::F
-    "The formula, names and levels the effects were built from."
+    "The parameters a fit holds fixed, with `nothing` for the others."
+    held::H
+    "The formula, names, levels and priors the effects were built from."
     info::Info
 end
 
-function _effects(readers, inverse, formula, data)
+function _effects(readers, inverse, formula, data, priors)
     parts = map(p -> _numbers(p, data), readers)
-    info = Info(formula, length(first(data)), readers)
-    return Effects(parts, inverse, info)
+    held = NamedTuple(
+        name => _held(p, get(priors, name, nothing))
+            for (name, p) in pairs(readers)
+    )
+    info = Info(formula, length(first(data)), readers, priors)
+    return Effects(parts, inverse, held, info)
 end
 
 @inline function (E::Effects{N})(θ::NamedTuple) where {N}
