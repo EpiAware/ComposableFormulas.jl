@@ -11,13 +11,13 @@
 # (`TUTORIAL_STUBS`, `FORCE_STUB_TUTORIALS`, `TUTORIAL_ENVIRONMENTS`) uses the
 # same relative path. Light tutorials emit `@example` blocks Documenter runs
 # in-process; keep cheap tutorials here.
-const LIGHT_TUTORIALS = String["groups.jl", "renewal.jl"]
+const LIGHT_TUTORIALS = String["groups.jl"]
 
 # Heavy tutorials (live MCMC fits, multi-backend AD, plotting) each run once
 # in a fresh subprocess so native/memory state cannot accumulate. The
 # kit-managed AD-comparison page is registered in `HEAVY_BENCHMARKS` below
 # instead, so this list starts empty and is yours to fill.
-const HEAVY_TUTORIALS = String["fitting.jl"]
+const HEAVY_TUTORIALS = String["fitting.jl", "renewal.jl"]
 
 # Where tutorial `.jl` sources and rendered `.md` pages live, relative to
 # `docs/src`. The standard is `"tutorials"`; tutorials sit in its sub-folders.
@@ -29,6 +29,7 @@ const TUTORIALS_SUBDIR = "tutorials"
 # my-anchor)"`) so cross-references still resolve in a fast build.
 const TUTORIAL_STUBS = Pair{String, String}[
     "fitting.md" => "# [Fitting a formula](@id fitting)",
+    "renewal.md" => "# [From a formula to infections](@id renewal)",
 ]
 
 # Heavy tutorials that always render from their `TUTORIAL_STUBS` heading and
