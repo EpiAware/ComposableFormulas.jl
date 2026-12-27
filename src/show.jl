@@ -1,8 +1,9 @@
 # Effects print as the call that builds them, on one line.
 function Base.show(io::IO, E::Effects)
-    (; formula, rows) = E.info
+    (; formula, rows, by) = E.info
     unit = rows == 1 ? "row" : "rows"
-    return print(io, "effects(@formula(", _text(formula), "), $rows $unit)")
+    print(io, "effects(@formula(", _text(formula), "), $rows $unit")
+    return print(io, by === nothing ? ")" : "; by = $by)")
 end
 
 _text(f::FormulaTerm) = string(_text(f.lhs), " ~ ", _text(f.rhs))

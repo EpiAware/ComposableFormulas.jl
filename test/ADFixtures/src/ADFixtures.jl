@@ -58,6 +58,12 @@ function risk(x)
     return sum(@. DEATHS * log(p) + (10 - DEATHS) * log(1 - p))
 end
 line(x) = sum(abs2, LINE((; fixed = x)))
+# A matrix over two columns, from rows in another order.
+const BY_WEEK = effects(
+    @formula(mu ~ 1 + age + week), TABLE[mod1.(5 .* eachindex(TABLE), 24)];
+    by = (:week, :place, :age)
+)
+by_week(x) = sum(abs2, cumsum(BY_WEEK((; fixed = x)); dims = 1))
 
 # A whole posterior, as a sampler sees it, with every parameter estimated and
 # then with some held at a number.
@@ -81,6 +87,7 @@ function problems()
         (name = "log link, a group", f = reproduction, x = start(6)),
         (name = "logit link, slopes by group", f = risk, x = start(12)),
         (name = "fixed effects alone", f = line, x = start(2)),
+        (name = "an array by week", f = by_week, x = start(3)),
         # Each `σ` is on its own scale here, at places 5 and 9, and 3.
         (name = "posterior", f = posterior, x = abs.(start(12))),
         (name = "posterior, some fixed", f = partly, x = abs.(start(6))),

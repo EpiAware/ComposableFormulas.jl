@@ -33,6 +33,7 @@ pages = [
         "Overview" => "tutorials/index.md",
         "Effects of groups" => "tutorials/groups.md",
         "Fitting a formula" => "tutorials/fitting.md",
+        "From a formula to infections" => "tutorials/renewal.md",
     ],
     "Reference" => [
         "Public API" => "lib/public.md",

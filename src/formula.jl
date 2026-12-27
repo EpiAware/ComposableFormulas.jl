@@ -35,6 +35,8 @@ global `σ`, without an error.
 
 Given effects `E` and another table, `effects` gives the same effects for the
 rows of that table, with the same parameters.
+A single row, as in `effects(E, (; age = :adult))`, gives one number and not a
+vector.
 
 # Arguments
 - `formula`: a formula from `@formula`.
@@ -49,6 +51,12 @@ rows of that table, with the same parameters.
   They have the names of the parameters, as in
   `(fixed = Normal(0, 0.5), place = (; σ = Exponential(0.2)))`.
   A number in place of a distribution holds that parameter fixed.
+- `by`: columns to arrange the numbers by, as in `by = (:place, :day)`, which
+  gives a matrix with a row for each place and a column for each day.
+  Numbers and dates go from first to last, and groups are in the order they
+  appear in the table.
+  The table can be in any order, and needs one row for each place and day.
+  A day that is in no row has no column.
 
 # Examples
 
@@ -69,6 +77,22 @@ round.(R(θ); digits = 2)
  0.75
 ```
 
+With `by`, the numbers form an array:
+
+```jldoctest
+using ComposableFormulas, StatsModels
+
+table = [(; place, day) for place in (:north, :south) for day in 1:3]
+R = effects(@formula(mu ~ 0 + place + day), table; by = (:place, :day))
+R((; fixed = [10, 20, 1]))
+
+# output
+
+2×3 Matrix{Float64}:
+ 11.0  12.0  13.0
+ 21.0  22.0  23.0
+```
+
 The same effects for one person:
 
 ```jldoctest
@@ -76,19 +100,21 @@ using ComposableFormulas, StatsModels
 
 people = [(; age) for age in (:child, :adult)]
 R = effects(@formula(log(R) ~ 1 + age), people)
-effects(R, [(; age = :adult)])((; fixed = [0.0, log(2)]))
+effects(R, (; age = :adult))((; fixed = [0.0, log(2)]))
 
 # output
 
-1-element Vector{Float64}:
- 2.0
+2.0
 ```
 """
-function effects(formula::FormulaTerm, table; levels = table, priors = (;))
+function effects(
+        formula::FormulaTerm, table; levels = table, priors = (;), by = nothing
+    )
     inverse = _inverse_link(formula.lhs)
     rhs = formula.rhs isa Tuple ? collect(Any, formula.rhs) : Any[formula.rhs]
-    data = _columns(formula, table)
-    known = merge(data, _columns(formula, levels; required = false))
+    data = _columns(formula, _is_row(table) ? [table] : table)
+    known = levels === table ? data :
+        merge(data, _columns(formula, levels; required = false))
     isgroup = map(_is_group, rhs)
     fixed = _fixed(rhs[.!isgroup], known)
     parts = Pair{Symbol, Reader}[]
@@ -105,13 +131,12 @@ function effects(formula::FormulaTerm, table; levels = table, priors = (;))
     end
     isempty(parts) && throw(ArgumentError("the formula has no effects"))
     _check_priors(priors, NamedTuple(parts))
-    return _effects(NamedTuple(parts), inverse, formula, data, priors)
+    return _effects(NamedTuple(parts), inverse, formula, table, priors, by)
 end
 
 function effects(E::Effects, table)
-    (; formula, readers, priors) = E.info
-    data = _columns(formula, table)
-    return _effects(readers, E.inverse, formula, data, priors)
+    (; formula, readers, priors, by) = E.info
+    return _effects(readers, E.inverse, formula, table, priors, by)
 end
 
 # The left side: a name, or an invertible function of one.
@@ -138,10 +163,12 @@ _inverse_link(t) = _throw_left()
 
 # The columns that the right side reads, or the first one if it reads none, as
 # it still gives the number of rows.
-function _columns(formula, table; required = true)
+function _columns(formula, table; required = true, by = nothing)
     data = Tables.columntable(table)
     isempty(data) && throw(ArgumentError("the table has no columns"))
     names = _column_names(formula.rhs)
+    by === nothing || _is_columns(by) &&
+        (names = union(names, by isa Symbol ? (by,) : by))
     if required
         i = findfirst(!in(keys(data)), names)
         i === nothing || throw(
@@ -155,6 +182,7 @@ function _columns(formula, table; required = true)
     required && isempty(names) && return data[(first(keys(data)),)]
     return NamedTuple{Tuple(names)}(Tuple(_column(data[k], k) for k in names))
 end
+_is_columns(by) = by isa Union{Symbol, Tuple{Vararg{Symbol}}}
 _column_names(rhs) = unique(Symbol[t.sym for t in terms(rhs) if t isa Term])
 
 function _column(x, name)

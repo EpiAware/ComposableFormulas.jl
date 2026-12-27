@@ -185,3 +185,56 @@ end
     @test show_text(@formula(mu ~ x), table[1:1]) ==
         "effects(@formula(mu ~ x), 1 row)"
 end
+
+@testitem "`by` gives an array whatever the order of the rows" begin
+    using Dates, StatsModels
+
+    start = Date(2026, 1, 1)
+    table = [
+        (; place, day = start + Day(d)) for d in 0:3 for place in (:s, :n, :w)
+    ]
+    f = @formula(mu ~ 0 + (1 | place) + (x | place))
+    table = [(; row..., x = dayofyear(row.day)) for row in table]
+    θ = (place = (σ = 10, z = [1, 2, 3]), x_place = (σ = 1, z = [1, 1, 1]))
+    exact = [10 * i + d for i in 1:3, d in 1:4]
+    M = effects(f, table; by = (:place, :day))
+    @test (@inferred M(θ)) == exact
+    order = [5, 12, 1, 3, 8, 2, 11, 4, 9, 6, 10, 7]
+    # Places are in the order of `levels` in the parameters, and of the table
+    # in the array.
+    shuffled = effects(f, table[order]; levels = table, by = (:place, :day))
+    @test (@inferred shuffled(θ)) == exact[[2, 3, 1], :]
+    @test effects(M, table[order])(θ) == exact[[2, 3, 1], :]
+    @test effects(f, table[order]; levels = table, by = (:day, :place))(θ) ==
+        exact[[2, 3, 1], :]'
+    @test effects(f, table[1:3]; by = :place)(θ) == exact[:, 1]
+    @test size(effects(f, table; by = (:day, :x, :place)[[1, 3]])(θ)) == (4, 3)
+    @test sprint(show, M) ==
+        "effects(@formula(mu ~ 0 + (1 | place) + (x | place)), 12 rows; " *
+        "by = (:place, :day))"
+
+    @test_throws "no row for `place = w`, `day = 2026-01-04`" effects(
+        f, table[1:11]; by = (:place, :day)
+    )
+    @test_throws "rows 1 and 13 are both for `place = s`" effects(
+        f, table[[1:12; 1]]; by = (:place, :day)
+    )
+    @test_throws "no column `week`" effects(f, table; by = (:place, :week))
+    @test_throws "a tuple of columns" effects(f, table; by = "place")
+    @test_throws "different columns" effects(f, table; by = (:day, :day))
+end
+
+@testitem "one row gives one number" begin
+    using StatsModels
+
+    people = [(; age, place) for place in (:n, :s) for age in (:child, :adult)]
+    R = effects(@formula(log(R) ~ 1 + age + (1 | place)), people)
+    θ = (fixed = [0.1, 0.2], place = (σ = 0.5, z = [1.0, -1.0]))
+    one = effects(R, (age = :adult, place = :s))
+    @test (@inferred one(θ)) == R(θ)[4]
+    @test effects(
+        @formula(log(R) ~ 1 + age), (; age = :adult); levels = people
+    )((; fixed = [0.1, 0.2])) ≈ exp(0.3)
+    M = effects(R, people)
+    @test M(θ) isa Vector
+end

@@ -4,6 +4,7 @@ struct Info
     rows::Int
     readers::NamedTuple
     priors::NamedTuple
+    by::Any
 end
 
 @doc raw"""
@@ -12,8 +13,8 @@ function from parameters to one number for each row.
 
 `coefnames(R)` names the parameters.
 It holds the `parts` of the formula as numbers, the `inverse` of the link, the
-parameters `held` fixed in a fit, and in `info` the formula, names and priors
-it was built from.
+parameters `held` fixed in a fit, the `arrangement` of the numbers, and in
+`info` the formula, names and priors it was built from.
 
 # Examples
 
@@ -30,32 +31,39 @@ R((; fixed = [0.0, log(2)]))
  2.0
 ```
 """
-struct Effects{N, P <: Tuple, F, H <: NamedTuple{N}}
+struct Effects{N, P <: Tuple, F, H <: NamedTuple{N}, A}
     "The numbers of each part of the formula."
     parts::NamedTuple{N, P}
     "The inverse of the link on the left side."
     inverse::F
     "The parameters a fit holds fixed, with `nothing` for the others."
     held::H
+    "Whether the numbers are given by row, as an array or as one number."
+    arrangement::A
     "The formula, names, levels and priors the effects were built from."
     info::Info
 end
 
-function _effects(readers, inverse, formula, data, priors)
+# `table` is the one the user gave, as a single row gives a single number.
+function _effects(readers, inverse, formula, table, priors, by)
+    single = _is_row(table)
+    data = single ? _columns(formula, [table]) : _columns(formula, table; by)
+    arrangement = single ? AsNumber() : _arrangement(by, data)
     parts = map(p -> _numbers(p, data), readers)
     held = NamedTuple(
         name => _held(p, get(priors, name, nothing))
             for (name, p) in pairs(readers)
     )
-    info = Info(formula, length(first(data)), readers, priors)
-    return Effects(parts, inverse, held, info)
+    info = Info(formula, length(first(data)), readers, priors, by)
+    return Effects(parts, inverse, held, arrangement, info)
 end
 
 @inline function (E::Effects{N})(θ::NamedTuple) where {N}
     _check_parameters(E, θ)
     parts = map(_values, values(E.parts), values(NamedTuple{N}(θ)), N)
     η = foldl((a, b) -> Base.broadcasted(+, a, b), parts)
-    return Base.materialize(Base.broadcasted(E.inverse, η))
+    x = Base.materialize(Base.broadcasted(E.inverse, η))
+    return _arrange(E.arrangement, x)
 end
 (E::Effects)(θ) = _throw_parameters(E)
 

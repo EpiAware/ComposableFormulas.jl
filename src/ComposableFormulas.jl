@@ -19,6 +19,7 @@ module ComposableFormulas
 
 # Module-scope `using` and `import` statements live here, not in the
 # included files.
+using Dates: TimeType
 using InverseFunctions: NoInverse, inverse
 using LogExpFunctions: logit
 using StatsModels: ConstantTerm, DummyCoding, FormulaTerm, FunctionTerm,
@@ -38,6 +39,7 @@ export effects, logit
 public Effects, priors
 
 include("parts.jl")
+include("arrange.jl")
 include("effects.jl")
 include("formula.jl")
 include("priors.jl")
