@@ -26,8 +26,9 @@ using LogExpFunctions: logit
 using Statistics: mean, median, std, var
 using StatsAPI: offset
 using StatsModels: CategoricalTerm, ConstantTerm, DummyCoding, FormulaTerm,
-    FunctionTerm, InteractionTerm, MatrixTerm, StatisticalModel, StatsModels,
-    Term, apply_schema, coefnames, modelcols, schema, terms, width, @formula
+    FunctionTerm, InteractionTerm, InterceptTerm, MatrixTerm, StatisticalModel,
+    StatsModels, Term, apply_schema, coefnames, modelcols, schema, terms, width,
+    @formula
 using Tables: Tables
 using PrecompileTools: @compile_workload, @setup_workload
 using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS,

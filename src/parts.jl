@@ -5,7 +5,10 @@ struct Fixed
     term::Any
     levels::Dict{Symbol, Vector}
     numeric::Vector{Symbol}
+    "Whether the levels of a centred group hold the intercept."
+    centred::Bool
 end
+Fixed(term, levels, numeric) = Fixed(term, levels, numeric, false)
 
 # The columns of a few numbers form a matrix `X`. A term with many groups would
 # fill it with zeros, so it keeps the column that each row is in.
@@ -27,6 +30,16 @@ struct Groups
     slope::Union{Nothing, Symbol}
     group::Symbol
     levels::Vector
+end
+
+# Groups whose parameters are their own intercepts, `level`, drawn around the
+# intercept of the formula.
+struct Centred
+    groups::Groups
+end
+
+struct CentredNumbers
+    level::Vector{Int}
 end
 
 struct GroupNumbers{W <: Union{Nothing, Vector{Float64}}}
@@ -52,6 +65,8 @@ function at_rows(p::Fixed, data)
         end
     end
     X = _matrix(small, names[columns], data)
+    # The intercept is the first column.
+    p.centred && fill!(view(X, :, 1), 0)
     return FixedNumbers(X, columns, Tuple(indexed))
 end
 
@@ -113,6 +128,11 @@ function at_rows(p::Groups, data)
     return GroupNumbers(level, _weight(p.slope, data))
 end
 
+function at_rows(p::Centred, data)
+    (; levels, group) = p.groups
+    return CentredNumbers(_level(levels, data[group], group))
+end
+
 _weight(::Nothing, data) = nothing
 function _weight(slope::Symbol, data)
     x = data[slope]
@@ -156,10 +176,17 @@ end
 
 labels(p::Fixed) = vcat(String[], coefnames(p.term))
 labels(p::Groups) = p.levels
+labels(p::Centred) = labels(p.groups)
 
 parameters(p::Fixed) = Parameter(length(labels(p)))
 parameters(p::Groups) =
     (σ = Parameter(; lower = 0), z = Parameter(length(p.levels)))
+parameters(p::Centred) = (
+    σ = Parameter(; lower = 0),
+    level = Parameter(length(p.groups.levels); prior = AroundIntercept()),
+)
+# In place of a prior for `level`, as it depends on two other parameters.
+struct AroundIntercept end
 
 row_effects(p::FixedNumbers{Tuple{}}, β) = p.X * β
 function row_effects(p::FixedNumbers, β)
@@ -180,6 +207,7 @@ _plus(x::Vector, padded, at, ::Nothing) =
 # parameters in one comprehension.
 _plus(x::Vector, padded, at, weight) =
     x .+ _weighted([padded[i] for i in at], weight)
+row_effects(p::CentredNumbers, θ) = θ.level[p.level]
 # Left as a broadcast, so that the sum of all terms runs as one loop.
 row_effects(p::GroupNumbers, θ) =
     Base.broadcasted(*, θ.σ, _weighted(θ.z[p.level], p.weight))
@@ -187,3 +215,22 @@ row_effects(p::GroupNumbers, θ) =
 # for a constant array stored beside the parameters.
 _weighted(z, ::Nothing) = z
 _weighted(z, weight) = z .* weight
+
+# == a centred group ==
+
+_is_centred(E) = _any_centred(values(E.parts))
+_any_centred(::Tuple{}) = false
+_any_centred(parts::Tuple) =
+    first(parts) isa CentredNumbers || _any_centred(Base.tail(parts))
+
+# The log density of the levels around the intercept, or 0 for no such group.
+_centred_logprior(E, θ) = _sum_levels(values(E.parts), values(θ), θ)
+_sum_levels(::Tuple{}, ::Tuple{}, θ) = 0.0
+_sum_levels(parts::Tuple, each::Tuple, θ) = first(parts) isa CentredNumbers ?
+    _around(first(each), first(θ.fixed)) :
+    _sum_levels(Base.tail(parts), Base.tail(each), θ)
+function _around((; σ, level), intercept)
+    σ > 0 || return oftype(float(σ + intercept), -Inf)
+    squares = sum(abs2, level .- intercept)
+    return -length(level) * (log(σ) + log(2π) / 2) - squares / (2 * σ^2)
+end

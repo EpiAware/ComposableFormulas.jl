@@ -12,6 +12,8 @@ They are on the scale of the link, and unless `effects` was given others:
   differ.
 - `Uniform` for a number between two others.
 - the one that the term gives, if it has its own.
+- `nothing` for the `level` of a `centred` group, whose prior is
+  `Normal(intercept, σ)`.
 
 This needs Distributions.jl loaded.
 

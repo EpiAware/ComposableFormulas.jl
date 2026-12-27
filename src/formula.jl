@@ -64,6 +64,13 @@ vector.
   appear in the table.
   The table can be in any order, and needs one row for each place and day.
   A day that is in no row has no column.
+- `centred`: the name of one group, as in `centred = :place` for `(1 | place)`.
+  Its parameters are then `place = (σ, level)`, where `level` is the intercept
+  of each place, on the scale of the link, with the prior
+  `Normal(intercept, σ)`.
+  The model is the same, and a fit is much faster if each place has many
+  records.
+  With few records it can be slower.
 
 # Examples
 
@@ -118,7 +125,8 @@ effects(R, (; age = :adult))((; fixed = [0.0, log(2)]))
 ```
 """
 function effects(
-        formula::FormulaTerm, table; levels = table, priors = (;), by = nothing
+        formula::FormulaTerm, table; levels = table, priors = (;), by = nothing,
+        centred = nothing
     )
     inverse = _inverse_link(formula.lhs)
     rhs = formula.rhs isa Tuple ? collect(Any, formula.rhs) : Any[formula.rhs]
@@ -140,13 +148,45 @@ function effects(
         push!(parts, name => part)
     end
     isempty(parts) && throw(ArgumentError("the formula has no effects"))
-    return _effects(NamedTuple(parts), inverse, formula, table, priors, by)
+    terms = _centre(NamedTuple(parts), centred)
+    return _effects(terms, inverse, formula, table, priors, by, centred)
 end
 
 function effects(E::Effects, table)
-    (; formula, terms, priors, by) = E.info
-    return _effects(terms, E.inverse, formula, table, priors, by)
+    (; formula, terms, priors, by, centred) = E.info
+    return _effects(terms, E.inverse, formula, table, priors, by, centred)
 end
+
+# The parts with one group centred on the intercept.
+_centre(parts, ::Nothing) = parts
+function _centre(parts, group::Symbol)
+    part = get(parts, group, nothing)
+    part isa Groups && part.slope === nothing || throw(
+        ArgumentError(
+            "`centred = :$group` needs the term `(1 | $group)` in the " *
+                "formula. A slope, as in `(x | $group)`, cannot be centred"
+        )
+    )
+    fixed = get(parts, :fixed, nothing)
+    fixed !== nothing && first(fixed.term.terms) isa InterceptTerm{true} ||
+        throw(
+        ArgumentError(
+            "`centred = :$group` needs an intercept in the formula, as in " *
+                "`1 + (1 | $group)`"
+        )
+    )
+    (; term, levels, numeric) = fixed
+    return merge(
+        parts, (; fixed = Fixed(term, levels, numeric, true)),
+        NamedTuple{(group,)}((Centred(part),))
+    )
+end
+_centre(parts, centred) = throw(
+    ArgumentError(
+        "`centred` is the name of one group, as in `centred = :place`. " *
+            "The formula has one intercept, so only one group can have it"
+    )
+)
 
 # The left side: a name, or an invertible function of one.
 _inverse_link(::Term) = identity
