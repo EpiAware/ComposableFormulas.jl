@@ -101,6 +101,32 @@ draw(
 # R falls everywhere, and fastest in the West, where it starts highest.
 # The intercepts and the slopes are independent, unlike `(1 + week | place)` in lme4.
 #
+# ## Counts from populations of different sizes
+#
+# A larger population has more cases at the same rate.
+# `offset(log(population))` adds the log of the population to each row, with no parameter to estimate.
+# Without `offset`, `log(population)` would be a column of numbers with a slope.
+
+using ComposableFormulas: offset
+
+towns = DataFrame(
+    [
+        (; age, population) for population in 1000:1000:10_000
+            for age in ["Child", "Adult", "Old"]
+    ]
+)
+cases = effects(@formula(log(cases) ~ 1 + age + offset(log(population))), towns)
+rates = (; fixed = [log(0.002), log(1.5), log(3)])
+draw(
+    data(@transform(towns, :cases = cases(rates))) *
+        mapping(
+        :population => "Population", :cases => "Expected cases";
+        color = :age => by_age => "Age"
+    ) * visual(Lines; linewidth = 2)
+)
+
+# Cases double when the population does, and the effects of age are on the rate for each person.
+#
 # ## Other rows
 #
 # A line list has a row for each person, and the results are wanted for each age and place.

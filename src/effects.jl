@@ -21,7 +21,7 @@ the formula:
 
 `coefnames(R)` says what each number in `fixed` and `z` is.
 
-The fields are internal: `parts`, `inverse`, `parameters`, `held`,
+The fields are internal: `parts`, `offset`, `inverse`, `parameters`, `held`,
 `arrangement` and `info`.
 
 # Examples
@@ -41,10 +41,13 @@ R((; fixed = [0.0, log(2)]))
 ```
 """
 struct Effects{
-        N, P <: Tuple, F, Q <: NamedTuple{N}, H <: NamedTuple{N}, A,
+        N, P <: Tuple, O <: Union{Nothing, Vector{Float64}}, F,
+        Q <: NamedTuple{N}, H <: NamedTuple{N}, A,
     }
     "The numbers of each part of the formula."
     parts::NamedTuple{N, P}
+    "The sum of the offsets in each row, or `nothing`."
+    offset::O
     "The inverse of the link on the left side."
     inverse::F
     "The size and range of each parameter."
@@ -65,8 +68,9 @@ function _effects(terms, inverse, formula, table, priors, by)
     ps = map(parameters, terms)
     _check_priors(priors, ps)
     return Effects(
-        map(t -> at_rows(t, data), terms), inverse, ps, _held(ps, priors),
-        arrangement, Info(formula, length(first(data)), terms, priors, by)
+        map(t -> at_rows(t, data), terms), _offsets(formula, data), inverse,
+        ps, _held(ps, priors), arrangement,
+        Info(formula, length(first(data)), terms, priors, by)
     )
 end
 
@@ -76,9 +80,13 @@ end
     _check_all(values(E.parameters), given, N)
     each = map(row_effects, values(E.parts), given)
     η = foldl((a, b) -> Base.broadcasted(+, a, b), each)
-    x = Base.materialize(Base.broadcasted(E.inverse, η))
+    x = Base.materialize(Base.broadcasted(E.inverse, _add(η, E.offset)))
     return _arrange(E.arrangement, x)
 end
+_add(η, ::Nothing) = η
+# Added at once, as Enzyme needs runtime activity for a constant array left in
+# the broadcast.
+_add(η, offset) = Base.materialize(η) .+ offset
 (E::Effects)(θ) = _throw_parameters(E)
 
 @noinline _throw_parameters(E::Effects) = throw(

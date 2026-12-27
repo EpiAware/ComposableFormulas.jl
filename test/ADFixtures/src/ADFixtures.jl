@@ -11,7 +11,7 @@ using ADTypes: AutoForwardDiff, AutoReverseDiff, AutoEnzyme, AutoMooncake,
 using DifferentiationInterface: DifferentiationInterface
 import DifferentiationInterfaceTest as DIT
 import ForwardDiff, ReverseDiff, Enzyme, Mooncake
-using ComposableFormulas: ComposableFormulas, Parameter, effects, logit
+using ComposableFormulas: ComposableFormulas, Parameter, effects, logit, offset
 using Distributions: Binomial, logpdf
 using DistributionsInference: logdensity, to_logdensity
 using StatsModels: @formula
@@ -58,6 +58,12 @@ function risk(x)
     return sum(@. DEATHS * log(p) + (10 - DEATHS) * log(1 - p))
 end
 line(x) = sum(abs2, LINE((; fixed = x)))
+const COUNTS = effects(
+    @formula(log(mu) ~ 1 + age + (1 | place) + offset(log(1 + week))), TABLE
+)
+counts(x) = sum(
+    abs2, COUNTS((fixed = x[1:2], place = (σ = exp(x[3]), z = x[4:6])))
+)
 # Terms with many groups: one for each pair, and a slope for each pair.
 const PAIRS = [
     (; row..., pair = Symbol(row.place, row.age, i)) for (i, row) in
@@ -118,6 +124,7 @@ function problems()
         (name = "many groups", f = many, x = start(40)),
         (name = "many groups alone", f = slopes, x = start(20)),
         (name = "fixed effects alone", f = line, x = start(2)),
+        (name = "an offset", f = counts, x = start(6)),
         (name = "an array by week", f = by_week, x = start(3)),
         # Each `σ` is on its own scale here, at places 5 and 9, and 3.
         (name = "posterior", f = posterior, x = abs.(start(12))),

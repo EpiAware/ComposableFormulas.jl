@@ -48,6 +48,7 @@ priors(risk).place.σ
 #
 # [DistributionsInference](https://distributionsinference.epiaware.org/stable/) turns the formula, the data and a likelihood into a model.
 # The likelihood gets the risk for each row as a vector.
+# You write it, so weights for the rows go there, as in `sum(weights .* logpdf.(...))`.
 # A sampler can try values so far out that a risk rounds to 1, which `Binomial` refuses.
 # With `check_args = false` it scores them, and the sampler turns back.
 
