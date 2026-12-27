@@ -85,7 +85,7 @@ struct Walk end
 struct WalkTerm
     levels::Vector
 end
-ComposableFormulas.read_term(::Walk, columns, known, group) =
+ComposableFormulas.read_term(::Walk, columns, data, known, group) =
     WalkTerm(unique(known[group]))
 ComposableFormulas.parameters(w::WalkTerm) =
     (σ = Parameter(; lower = 0), z = Parameter(length(w.levels), 4))
