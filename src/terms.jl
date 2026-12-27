@@ -204,4 +204,6 @@ The names of its parameters unless a term gives its own.
 ComposableFormulas.labels(w::Walk) = w.days
 ```
 """
-labels(part) = collect(keys(parameters(part)))
+labels(part) = _labels(parameters(part))
+_labels(ps::NamedTuple) = collect(keys(ps))
+_labels(p::Parameter) = collect(1:prod(p.size))

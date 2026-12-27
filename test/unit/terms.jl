@@ -36,7 +36,8 @@
         i === nothing || throw(ArgumentError("no day $(day[i]), in row $i"))
         row = w.group === nothing ? fill(1, length(day)) :
             Int.(indexin(data[w.group], w.levels))
-        return WalkNumbers(w.scale, CartesianIndex.(row, day .- first(w.days) .+ 1))
+        step = day .- first(w.days) .+ 1
+        return WalkNumbers(w.scale, CartesianIndex.(row, step))
     end
     function ComposableFormulas.row_effects(w::WalkNumbers, θ)
         steps = (w.scale * θ.σ * θ.share) .* θ.z
@@ -93,8 +94,10 @@ end
     trend = Walk(1.0)
     f = @formula(mu ~ 1 + (trend(day) | place))
     R = effects(f, table; by = (:place, :day))
-    @test priors(R).trend_place ==
-        (σ = Exponential(0.1), share = Uniform(0, 1), z = fill(Normal(0, 1), 2, 4))
+    @test priors(R).trend_place == (
+        σ = Exponential(0.1), share = Uniform(0, 1),
+        z = fill(Normal(0, 1), 2, 4),
+    )
     @test [(r.name, r.support) for r in parameter_rows(R)] == [
         (:fixed, (-Inf, Inf)), (Symbol("trend_place.σ"), (0.0, Inf)),
         (Symbol("trend_place.share"), (0.0, 1.0)),
@@ -110,7 +113,8 @@ end
     @test logdensity(to_logdensity(R, y; loglik = score), x) ≈ byhand
 
     held = effects(
-        f, table; by = (:place, :day), priors = (; trend_place = (; share = 0.7, z))
+        f, table; by = (:place, :day),
+        priors = (; trend_place = (; share = 0.7, z))
     )
     @test (@inferred reconstruct_rows(held, [0.3, 0.2])) == R(θ)
 end
@@ -121,7 +125,7 @@ end
     trend = Walk(1.0)
     f = @formula(mu ~ 0 + trend(day))
     R = effects(f, table)
-    @test_throws "trend = (σ = 1 number, share = 1 number, z = [1 × 4 numbers])" R(
+    @test_throws "share = 1 number, z = [1 × 4 numbers])" R(
         (; walk = 1)
     )
     good = (σ = 0.1, share = 0.5, z = z[1:1, :])

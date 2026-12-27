@@ -13,11 +13,14 @@ end
 _check(p::Parameter, x, name) = _throw_kind(p, name)
 function _check(ps::NamedTuple{K}, θ, name) where {K}
     _has_names(θ, Val(K)) || _throw_names(ps, name)
-    foreach(
-        (p, x, k) -> _check(p, x, (name, k)), values(ps),
-        values(NamedTuple{K}(θ)), K
-    )
-    return nothing
+    names = map(k -> (name, k), K)
+    return _check_all(values(ps), values(NamedTuple{K}(θ)), names)
+end
+# One at a time, as Enzyme cannot follow `foreach` over different types.
+_check_all(::Tuple{}, ::Tuple{}, ::Tuple{}) = nothing
+function _check_all(ps::Tuple, xs::Tuple, names::Tuple)
+    _check(first(ps), first(xs), first(names))
+    return _check_all(Base.tail(ps), Base.tail(xs), Base.tail(names))
 end
 _has_names(θ, ::Val) = false
 _has_names(::NamedTuple{A}, ::Val{K}) where {A, K} =

@@ -1,5 +1,5 @@
 # The terms of this package: fixed effects, and groups that are similar to each
-# other. Both use the functions of `terms.jl`, as a term of another package does.
+# other. Both use the functions of `terms.jl`, as those of other packages do.
 
 struct Fixed
     term::Any

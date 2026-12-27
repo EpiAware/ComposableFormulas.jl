@@ -64,7 +64,7 @@ end
 @inline function (E::Effects{N})(θ::NamedTuple) where {N}
     _has_names(θ, Val(N)) || _throw_parameters(E)
     given = values(NamedTuple{N}(θ))
-    foreach(_check, values(E.parameters), given, N)
+    _check_all(values(E.parameters), given, N)
     each = map(row_effects, values(E.parts), given)
     η = foldl((a, b) -> Base.broadcasted(+, a, b), each)
     x = Base.materialize(Base.broadcasted(E.inverse, η))

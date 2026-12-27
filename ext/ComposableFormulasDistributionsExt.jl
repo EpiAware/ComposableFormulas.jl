@@ -3,7 +3,8 @@ Gives each parameter of a formula a prior, as a Distributions.jl distribution.
 """
 module ComposableFormulasDistributionsExt
 
-using ComposableFormulas: ComposableFormulas, Effects, Parameter, _given, _size_text
+using ComposableFormulas: ComposableFormulas, Effects, Parameter, _given,
+    _size_text
 using Distributions: Distribution, Normal, Uniform, Univariate,
     UnivariateDistribution, truncated
 
@@ -15,7 +16,7 @@ _priors(ps::NamedTuple{K}, given, name) where {K} = NamedTuple{K}(
 )
 # `name` starts with a dot.
 _priors(p::Parameter, given, name) =
-    _checked(p, something(given, p.prior, _default(p)), chop(name; head = 1, tail = 0))
+    _checked(p, something(given, p.prior, _default(p)), chopprefix(name, "."))
 
 # The default for each range, on the scale of the link.
 function _default(p::Parameter)
