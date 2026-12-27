@@ -1,0 +1,175 @@
+@testitem "effects match a loop written by hand" begin
+    using StatsModels
+
+    table = [
+        (; age, place, week) for week in 1:4 for place in ("n", "s", "w")
+            for age in (:child, :adult)
+    ]
+    R = effects(
+        @formula(log(R) ~ 1 + age * week + (1 | place) + (week | place)), table
+    )
+    β = [0.2, -0.4, 0.1, 0.05]
+    place = (σ = 0.3, z = [1.0, -0.5, 0.2])
+    week_place = (σ = 0.1, z = [0.4, 0.0, -1.0])
+    number = Dict("n" => 1, "s" => 2, "w" => 3)
+    byhand = map(table) do row
+        adult = row.age === :adult
+        i = number[row.place]
+        η = β[1] + β[2] * adult + β[3] * row.week + β[4] * adult * row.week
+        η += place.σ * place.z[i] + week_place.σ * week_place.z[i] * row.week
+        exp(η)
+    end
+    @test R((; fixed = β, place, week_place)) ≈ byhand rtol = 1.0e-12
+    # The parameters are read by name, in any order.
+    @test R((; week_place, place, fixed = β)) ≈ byhand rtol = 1.0e-12
+end
+
+@testitem "a vector of named tuples keeps the order of its rows" begin
+    using StatsModels, Tables
+
+    rows = [
+        (place = :south, age = 30), (place = :north, age = 10),
+        (place = :south, age = 20), (place = :north, age = 40),
+    ]
+    f = @formula(mu ~ 0 + age + (1 | place))
+    θ = (fixed = [1.0], place = (σ = 100.0, z = [1.0, 2.0]))
+    @test effects(f, rows)(θ) == [130.0, 210.0, 120.0, 240.0]
+    columns = Tables.columntable(rows)
+    @test effects(f, columns)(θ) == effects(f, rows)(θ)
+    order = [3, 1, 4, 2]
+    @test effects(effects(f, rows), rows[order])(θ) ==
+        effects(f, rows)(θ)[order]
+end
+
+@testitem "the left side sets the link" begin
+    using StatsModels
+
+    table = [(; x = 0.5), (; x = -2.0)]
+    θ = (; fixed = [0.3, 0.7])
+    η = [0.3 + 0.7 * 0.5, 0.3 - 0.7 * 2]
+    @test effects(@formula(mu ~ x), table)(θ) ≈ η
+    @test effects(@formula(log(R) ~ x), table)(θ) ≈ exp.(η)
+    p = effects(@formula(logit(p) ~ x), table)
+    @test p(θ) ≈ @. exp(η) / (1 + exp(η))
+end
+
+@testitem "groups are in the order they first appear in `levels`" begin
+    using StatsModels
+
+    people = [(; age, place) for place in (:n, :s) for age in (:old, :child)]
+    f = @formula(mu ~ age + (1 | place))
+    one = effects(f, people[4:4]; levels = people)
+    @test coefnames(one) ==
+        (fixed = ["(Intercept)", "age: child"], place = [:n, :s])
+    θ = (fixed = [1.0, 2.0], place = (σ = 10.0, z = [1.0, 3.0]))
+    @test one(θ) == [33.0]
+    @test one(θ) == effects(f, people)(θ)[4:4]
+    # A number after `|` is a group.
+    @test coefnames(effects(@formula(mu ~ 0 + (1 | g)), (; g = [7, 2, 7]))) ==
+        (; g = [7, 2])
+end
+
+@testitem "StatsModels terms work as they do there" begin
+    using StatsModels
+
+    table = (
+        x = [1.0, 4.0, 9.0], holiday = [true, false, true], g = [:a, :b, :c],
+    )
+    θ = (; fixed = [2.0])
+    @test effects(@formula(mu ~ 0 + sqrt(x)), table)(θ) == [2.0, 4.0, 6.0]
+    @test effects(@formula(mu ~ 0 + holiday), table)(θ) == [2.0, 0.0, 2.0]
+    @test effects(@formula(mu ~ 1), table)(θ) == [2.0, 2.0, 2.0]
+    # Without an intercept, each value of a group has its own effect.
+    @test effects(@formula(mu ~ 0 + g), table)((; fixed = [5.0, 6.0, 7.0])) ==
+        [5.0, 6.0, 7.0]
+    # A column without a missing value that could have one, and one of type Any.
+    loose = (x = Union{Missing, Float64}[1, 2], y = Any[3, 4])
+    @test effects(@formula(mu ~ 0 + x + y), loose)((; fixed = [1.0, 10.0])) ==
+        [31.0, 42.0]
+end
+
+@testitem "the values are type stable and keep the parameters' type" begin
+    using StatsModels
+
+    table = [(; g, x = 0.5) for g in (:a, :b)]
+    R = effects(@formula(log(R) ~ 1 + g + (1 | g) + (x | g)), table)
+    for T in (Float64, BigFloat)
+        groups = (σ = T(0.1), z = T[1, 2])
+        θ = (fixed = T[0.1, 0.2], g = groups, x_g = groups)
+        @test (@inferred R(θ)) isa Vector{T}
+    end
+end
+
+@testitem "errors say what to write" begin
+    using StatsModels
+
+    table = [
+        (; age, place, week = 1.0) for place in (:n, :s)
+            for age in (:child, :adult)
+    ]
+    R = effects(@formula(log(R) ~ 1 + age + (1 | place)), table)
+    fixed, z = [1.0, 2.0], [1.0, 2.0]
+    @test_throws "place = (σ = 1 number, z = [2 numbers])" R((; fixed))
+    @test_throws "place = (σ" R((; fixed, place = (; σ = 1.0, z), extra = 1))
+    @test_throws "fixed = [2 numbers]" R(fixed)
+    @test_throws "`fixed` has length 1" R(
+        (fixed = [1.0], place = (; σ = 1.0, z))
+    )
+    @test_throws "`place.z` has length 1" R(
+        (; fixed, place = (σ = 1.0, z = [1.0]))
+    )
+    @test_throws "`place` needs" R((; fixed, place = z))
+
+    @test_throws "no column `aeg`" effects(@formula(mu ~ aeg), table)
+    @test_throws "no known inverse" effects(@formula(round(mu) ~ age), table)
+    @test_throws "has to be a name" effects(@formula(mu + sd ~ age), table)
+    @test_throws "has no effects" effects(@formula(mu ~ 0), table)
+    @test_throws "(1 | place) + (x | place)" effects(
+        @formula(mu ~ (1 + week | place)), table
+    )
+    @test_throws "a column that joins them" effects(
+        @formula(mu ~ (1 | place & age)), table
+    )
+    @test_throws "a term of its own" effects(
+        @formula(mu ~ week & (1 | place)), table
+    )
+    @test_throws "a column of numbers" effects(
+        @formula(mu ~ (age | place)), table
+    )
+    @test_throws "called `fixed`" effects(
+        @formula(mu ~ 1 + (1 | fixed)), (; fixed = [:a, :b])
+    )
+    @test_throws "not numbers" effects(
+        @formula(mu ~ uppercase(g)), (; g = ["a", "b"])
+    )
+    @test_throws "missing in row 2" effects(
+        @formula(mu ~ x), (; x = [1, missing])
+    )
+    @test_throws "`log(x)` is not finite in row 1" effects(
+        @formula(mu ~ log(x)), (; x = [0.0, 1.0])
+    )
+    @test_throws "`x` is not finite in row 2" effects(
+        @formula(mu ~ (x | g)), (x = [0.0, NaN], g = [:a, :b])
+    )
+    @test_throws "nothing to compare" effects(
+        @formula(mu ~ g), (; g = [:a, :a])
+    )
+    @test_throws "`age` is `old` in row 1" effects(
+        R, [(age = :old, place = :n)]
+    )
+    @test_throws "and 5 more" effects(
+        @formula(mu ~ (1 | g)), (; g = [16]); levels = (; g = 1:15)
+    )
+end
+
+@testitem "effects print as the call that builds them" begin
+    using StatsModels
+
+    table = [(g = :a, x = 1.0), (g = :b, x = 2.0)]
+    show_text(f, t = table) = sprint(show, effects(f, t))
+    @test show_text(@formula(log(R) ~ 1 + g * x + sqrt(x) + (x | g))) ==
+        "effects(@formula(log(R) ~ 1 + g + x + sqrt(x) + g & x + (x | g)), " *
+        "2 rows)"
+    @test show_text(@formula(mu ~ x), table[1:1]) ==
+        "effects(@formula(mu ~ x), 1 row)"
+end

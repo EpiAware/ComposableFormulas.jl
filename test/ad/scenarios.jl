@@ -1,0 +1,106 @@
+# PACKAGE-OWNED — scaffold writes this once and never overwrites it.
+#
+# Per-backend AD gradient test items. Each backend is its own `@testitem`,
+# tagged so the per-backend CI can select it with a tag filter (e.g. `julia
+# test/ad/runtests.jl enzyme_reverse`). Harness wiring lives in the managed
+# `setup.jl`; the SCENARIOS come from the package's own `ADFixtures`
+# registry. This starter seed covers every backend the kit knows about; add
+# or trim backends and categories to match the package afterwards.
+
+@testitem "ForwardDiff gradients (marginal)" tags = [:ad, :forwarddiff] setup = [ADHelpers, FreshProcess] begin
+    test_working_backend("ForwardDiff")
+    @test FreshProcess.gradient_is_right("AutoForwardDiff()")
+end
+
+@testitem "ReverseDiff (tape) gradients (marginal)" tags = [:ad, :reversediff] setup = [ADHelpers, FreshProcess] begin
+    test_working_backend("ReverseDiff (tape)")
+    @test FreshProcess.gradient_is_right("AutoReverseDiff()")
+end
+
+@testitem "ReverseDiff (compiled) gradients (marginal)" tags = [:ad, :reversediff_compiled] setup = [ADHelpers, FreshProcess] begin
+    test_working_backend("ReverseDiff (compiled)")
+    @test FreshProcess.gradient_is_right("AutoReverseDiff(; compile = true)")
+end
+
+@testitem "Enzyme forward gradients (marginal)" tags = [:ad, :enzyme, :enzyme_forward] setup = [ADHelpers, FreshProcess] begin
+    test_working_backend("Enzyme forward")
+    @test FreshProcess.gradient_is_right("AutoEnzyme(; mode = Enzyme.Forward)")
+end
+
+@testitem "Enzyme reverse gradients (marginal)" tags = [:ad, :enzyme, :enzyme_reverse] setup = [ADHelpers, FreshProcess] begin
+    test_working_backend("Enzyme reverse")
+    @test FreshProcess.gradient_is_right("AutoEnzyme(; mode = Enzyme.Reverse)")
+end
+
+@testitem "Mooncake reverse gradients (marginal)" tags = [:ad, :mooncake, :mooncake_reverse] setup = [ADHelpers, FreshProcess] begin
+    test_working_backend("Mooncake reverse")
+    @test FreshProcess.gradient_is_right("AutoMooncake()")
+end
+
+@testitem "Mooncake forward gradients (marginal)" tags = [:ad, :mooncake, :mooncake_forward] setup = [ADHelpers, FreshProcess] begin
+    test_working_backend("Mooncake forward")
+    @test FreshProcess.gradient_is_right("AutoMooncakeForward()")
+end
+
+# A sampler records one tape and replays it at new values, which the scenarios
+# above do not, as they record a tape for each set of values.
+@testitem "A compiled ReverseDiff tape replays at other values" tags =
+    [:ad, :reversediff_compiled] begin
+    using ADFixtures: problems
+    using ForwardDiff, ReverseDiff
+
+    for (; f, x) in problems()
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, x))
+        for values in (-x, 2 .* x .+ 0.1)
+            replayed = ReverseDiff.gradient!(similar(values), tape, values)
+            @test replayed ≈ ForwardDiff.gradient(f, values)
+        end
+    end
+end
+
+# Enzyme cannot prove that a function which holds a matrix leaves it unchanged,
+# so it needs to be told, as for the same model written with arrays.
+@testitem "Effects held by a function" tags =
+    [:ad, :enzyme, :enzyme_forward, :enzyme_reverse] begin
+    using ADFixtures: AutoEnzyme, REPRODUCTION
+    using DifferentiationInterface: gradient
+    using Enzyme: Enzyme
+    using ForwardDiff
+
+    function loss(R)
+        f(x) = sum(R((fixed = x[1:2], place = (σ = exp(x[3]), z = x[4:6]))))
+        return f
+    end
+    x = [0.2, -0.1, -0.5, 0.3, 0.6, -0.2]
+    f = loss(REPRODUCTION)
+    for mode in (Enzyme.Forward, Enzyme.Reverse)
+        backend = AutoEnzyme(; mode, function_annotation = Enzyme.Const)
+        @test gradient(f, backend, x) ≈ ForwardDiff.gradient(f, x)
+    end
+end
+
+# Everything in the script is an untyped global of a fresh process, as when a
+# user runs a file.
+@testmodule FreshProcess begin
+    function gradient_is_right(backend)
+        script = """
+        using ComposableFormulas, StatsModels, ADTypes
+        using ForwardDiff, Mooncake, ReverseDiff
+        using DifferentiationInterface: gradient
+        using Enzyme: Enzyme
+
+        people = [(; age, place) for place in (:n, :s) for age in (:a, :b, :c)]
+        R = effects(@formula(log(R) ~ 1 + age + (1 | place)), people)
+        parameters(x) = (fixed = x[1:3], place = (σ = exp(x[4]), z = x[5:6]))
+        loss(x) = sum(abs2, R(parameters(x)))
+        x = [0.2, 0.1, -0.3, -1.0, 0.5, -0.4]
+        h = 1.0e-6
+        step(i) = [j == i ? h : 0.0 for j in 1:6]
+        slope = [(loss(x + step(i)) - loss(x - step(i))) / 2h for i in 1:6]
+        isapprox(gradient(loss, $backend, x), slope; rtol = 1.0e-4) || exit(1)
+        """
+        flags = `--startup-file=no --project=$(Base.active_project())`
+        command = `$(Base.julia_cmd()) $flags -e $script`
+        return success(pipeline(command; stderr))
+    end
+end

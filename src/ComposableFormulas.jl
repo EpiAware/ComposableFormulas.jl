@@ -1,0 +1,46 @@
+@doc raw"""
+Effects of age, place and other groups on a number in a model, written as a
+formula over a table.
+
+# Examples
+
+```jldoctest
+using ComposableFormulas, StatsModels
+
+people = [(; age, place) for place in (:n, :s) for age in (:child, :adult)]
+R = effects(@formula(log(R) ~ 1 + age + (1 | place)), people)
+
+# output
+
+effects(@formula(log(R) ~ 1 + age + (1 | place)), 4 rows)
+```
+"""
+module ComposableFormulas
+
+# Module-scope `using` and `import` statements live here, not in the
+# included files.
+using InverseFunctions: NoInverse, inverse
+using LogExpFunctions: logit
+using StatsModels: ConstantTerm, DummyCoding, FormulaTerm, FunctionTerm,
+    InteractionTerm, StatisticalModel, StatsModels, Term, apply_schema,
+    coefnames, modelcols, schema, terms, @formula
+using Tables: Tables
+using PrecompileTools: @compile_workload, @setup_workload
+using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS,
+    TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
+
+# Register the standard EpiAware docstring conventions before any
+# docstrings are defined (see src/docstrings.jl).
+include("docstrings.jl")
+
+# `logit` is the function of LogExpFunctions, for the left side of a formula.
+export effects, logit
+public Effects
+
+include("parts.jl")
+include("effects.jl")
+include("formula.jl")
+include("show.jl")
+include("precompile.jl")
+
+end # module ComposableFormulas
