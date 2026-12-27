@@ -11,7 +11,7 @@ using ADTypes: AutoForwardDiff, AutoReverseDiff, AutoEnzyme, AutoMooncake,
 using DifferentiationInterface: DifferentiationInterface
 import DifferentiationInterfaceTest as DIT
 import ForwardDiff, ReverseDiff, Enzyme, Mooncake
-using ComposableFormulas: effects, logit
+using ComposableFormulas: ComposableFormulas, Parameter, effects, logit
 using Distributions: Binomial, logpdf
 using DistributionsInference: logdensity, to_logdensity
 using StatsModels: @formula
@@ -80,6 +80,26 @@ const PARTLY = to_logdensity(
 )
 partly(x) = logdensity(PARTLY, x)
 
+# A term as another package adds one: a walk in each place, with `σ` and `z`.
+struct Walk end
+struct WalkTerm
+    levels::Vector
+end
+ComposableFormulas.read_term(::Walk, columns, known, group) =
+    WalkTerm(unique(known[group]))
+ComposableFormulas.parameters(w::WalkTerm) =
+    (σ = Parameter(; lower = 0), z = Parameter(length(w.levels), 4))
+ComposableFormulas.at_rows(w::WalkTerm, data) =
+    CartesianIndex.(Int.(indexin(data.place, w.levels)), Int.(4 .* data.week))
+ComposableFormulas.row_effects(at::Vector{<:CartesianIndex}, θ) =
+    cumsum(θ.σ .* θ.z; dims = 2)[at]
+const trend = Walk()
+const WALKS = to_logdensity(
+    effects(@formula(logit(p) ~ 1 + age + (trend(week) | place)), TABLE),
+    DEATHS; loglik = deaths_score
+)
+walks(x) = logdensity(WALKS, x)
+
 "The scenarios as `(; name, f, x)`."
 function problems()
     start(n) = [0.3 * (-1)^i * i / 4 for i in 1:n]
@@ -90,6 +110,7 @@ function problems()
         (name = "an array by week", f = by_week, x = start(3)),
         # Each `σ` is on its own scale here, at places 5 and 9, and 3.
         (name = "posterior", f = posterior, x = abs.(start(12))),
+        (name = "a term of another package", f = walks, x = abs.(start(15))),
         (name = "posterior, some fixed", f = partly, x = abs.(start(6))),
     ]
 end

@@ -230,7 +230,9 @@ const TUTORIALS = Pair{String, Any}[
 ]
 
 # How-to guides: task pages and the FAQ, under `docs/src/how-to/`.
-const HOW_TO_GUIDES = Pair{String, Any}[]
+const HOW_TO_GUIDES = Pair{String, Any}[
+    "Add a term from your own package" => "new-term.md",
+]
 
 # Explanation: concept pages, under `docs/src/explanation/`.
 const EXPLANATION = Pair{String, Any}[]
