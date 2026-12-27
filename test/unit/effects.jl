@@ -287,3 +287,48 @@ end
         vcat(table, [(; table[1]..., x = 0.0)])[[1; end; 2:(end - 1)]]
     )
 end
+
+@testitem "an offset is added and has no parameter" begin
+    using ComposableFormulas: effects, offset
+    using StatsModels
+
+    table = [
+        (; age, place, population) for (age, place, population) in
+            zip([:a, :b, :a, :b], [:n, :n, :s, :s], [100, 250, 400, 1000])
+    ]
+    f = @formula(log(cases) ~ 1 + age + offset(log(population)) + (1 | place))
+    E = effects(f, table)
+    rate = effects(@formula(log(cases) ~ 1 + age + (1 | place)), table)
+    θ = (fixed = [-3.0, 0.4], place = (σ = 0.2, z = [-1.0, 0.5]))
+    population = [row.population for row in table]
+    @test nameof(parentmodule(offset)) == :StatsAPI
+    @test (@inferred E(θ)) ≈ population .* rate(θ)
+    @test coefnames(E) == coefnames(rate)
+    @test occursin("offset(log(population))", sprint(show, E))
+    # Another table has its own offset.
+    @test effects(E, (; age = :b, place = :s, population = 1))(θ) ≈
+        rate(θ)[4]
+    @test effects(E, table[1:0])(θ) == Float64[]
+
+    both = effects(@formula(mu ~ offset(population) + offset(2)), table)
+    @test both((; fixed = [1.0])) == population .+ 3
+    @test_throws "no column `population`" effects(E, [(age = :a, place = :n)])
+    @test_throws "`offset(log(population))` is not finite in row 2" effects(
+        E, [table[1], (; table[2]..., population = 0)]
+    )
+    @test_throws "`offset(age)` gives values that are not numbers" effects(
+        @formula(mu ~ 1 + offset(age)), table
+    )
+    @test_throws "a term of its own" effects(
+        @formula(mu ~ 1 + age & offset(population)), table
+    )
+    @test_throws "needs `1` or the name of one column" effects(
+        @formula(mu ~ (offset(population) | place)), table
+    )
+    @test_throws "needs one column" effects(
+        @formula(mu ~ 1 + offset(population, age)), table
+    )
+    @test_throws "no effects" effects(
+        @formula(mu ~ 0 + offset(population)), table
+    )
+end
