@@ -1,0 +1,465 @@
+# Public API — ComposableFormulas.jl
+
+Effects of age, place and other groups on a number in a model, written as a
+formula over a table.
+
+# Examples
+
+```jldoctest
+using ComposableFormulas: effects
+using StatsModels
+
+people = [(; age, place) for place in (:n, :s) for age in (:child, :adult)]
+R = effects(@formula(log(R) ~ 1 + age + (1 | place)), people)
+
+# output
+
+effects(@formula(log(R) ~ 1 + age + (1 | place)), 4 rows)
+```
+
+## `Effects`
+
+The effects that [`effects`](@ref) builds from a formula and a table: a
+function from parameters to one number for each row.
+
+Call it as `R(θ)`, where `θ` is a named tuple with an entry for each part of
+the formula:
+
+- `fixed`, a vector with a number for each fixed effect.
+- `place = (σ, z)` for a group `(1 | place)`, where `σ` is how much places
+  differ and `z` has a number for each place.
+  With `centred = :place` it is `place = (σ, level)`, where `level` is the
+  intercept of each place.
+- the name that the user gave a term of another package, with its parameters.
+
+`coefnames(R)` says what each number in `fixed` and `z` is.
+
+The fields are internal: `parts`, `offset`, `inverse`, `parameters`, `held`,
+`arrangement` and `info`.
+
+# Examples
+
+```jldoctest
+using ComposableFormulas: effects
+using StatsModels
+
+R = effects(@formula(log(R) ~ 1 + age), [(; age = :child), (; age = :adult)])
+R((; fixed = [0.0, log(2)]))
+
+# output
+
+2-element Vector{Float64}:
+ 1.0
+ 2.0
+```
+
+## `Parameter`
+
+    Parameter(size...; lower = -Inf, upper = Inf, prior = nothing)
+
+The size and range of one parameter of a term.
+
+`Parameter()` is one number, `Parameter(5)` a vector of 5 and
+`Parameter(2, 5)` a matrix.
+Everything else follows from this: the checks, the names of the parameters in
+a fit, and its default prior, which [`priors`](@ref) describes.
+Give `prior` where the range alone does not lead to a good one.
+
+# Arguments
+- `size`: the size of the parameter, nothing for a single number.
+
+# Keyword Arguments
+- `lower`, `upper`: the range of the number, or of each element.
+- `prior`: a distribution for the number, or for each element.
+
+# Examples
+
+```jldoctest
+using ComposableFormulas: Parameter
+Parameter(2, 5; lower = 0).size
+
+# output
+
+(2, 5)
+```
+
+## `at_rows`
+
+    at_rows(part, data)
+
+The numbers of a term that [`row_effects`](@ref) needs for the rows of `data`,
+as an object of any type.
+
+It is called for the table given to `effects`, and again for any other table.
+Throw an error that names the row if the term has no value there, such as a
+day outside those it was built with.
+Keep names and levels out of the result, as gradients run through it.
+
+# Arguments
+- `part`: what [`read_term`](@ref) returned.
+- `data`: a named tuple of columns.
+
+# Examples
+
+```julia
+ComposableFormulas.at_rows(w::Walk, data) = indexin(data[w.column], w.days)
+```
+
+## `effects`
+
+The effects that a formula describes, as a function from parameters to one
+number for each row of `table`, in the order of its rows.
+
+The left side of the formula gives the link.
+With `log(R)` the effects add up on the log scale and the result is above 0,
+with `logit(p)` it is between 0 and 1, and with `mu` it is the sum itself.
+Any function that InverseFunctions.jl can invert works, and the name inside
+it is a label that need not be a column.
+
+The right side is a sum of terms:
+
+- `1 + age + week`, `age & week` and `age * week` are fixed effects as in
+  StatsModels.jl, with one vector of parameters, `fixed`.
+  There is an intercept unless the formula has `0 +`.
+  A function, as in `log(week)`, gets one row at a time.
+- `(1 | place)` is an effect for each place, `σ * z`, with the parameters
+  `place = (σ, z)`.
+  With a standard normal prior on `z` the places are similar to each other,
+  and `σ` is how much they differ.
+- `offset(log(population))` adds a known number to each row, with nothing to
+  estimate, where `log(population)` alone has a slope.
+  Write `using ComposableFormulas: offset`.
+- `(x | place)` is a slope for the number `x` in each place, with the
+  parameters `x_place = (σ, z)`.
+  It adds no intercept for each place, unlike in lme4, so write
+  `(1 | place) + (x | place)` for both, which are then independent.
+
+A column of numbers is a number, and any other column holds groups.
+The values of a group are in the order they first appear in `levels`, and a
+fixed effect compares each with the first.
+A column after `|` holds groups whatever its type.
+
+To estimate only some of the parameters, hold the others fixed with `priors`.
+With Enzyme, a function that holds effects in a local variable needs
+`AutoEnzyme(; function_annotation = Enzyme.Const)`, as one that holds any
+other array does.
+In forward mode a global variable passed among the parameters gives an error
+unless it is `const`.
+If only one number is estimated, Enzyme can instead give a wrong gradient for a
+global `σ`, without an error.
+
+Given effects `E` and another table, `effects` gives the same effects for the
+rows of that table, with the same parameters.
+A single row, as in `effects(E, (; age = :adult))`, gives one number and not a
+vector.
+
+# Arguments
+- `formula`: a formula from `@formula`.
+- `table`: any Tables.jl table, such as a `DataFrame` or a vector of named
+  tuples.
+- `E`: effects from an earlier call.
+
+# Keyword Arguments
+- `levels`: a table with every value each group can take, for when `table`
+  may not have them all.
+- `priors`: priors for a fit, in place of those that [`priors`](@ref) gives.
+  They have the names of the parameters, as in
+  `(fixed = Normal(0, 0.5), place = (; σ = Exponential(0.2)))`.
+  A number in place of a distribution holds that parameter fixed.
+- `by`: columns to arrange the numbers by, as in `by = (:place, :day)`, which
+  gives a matrix with a row for each place and a column for each day.
+  Numbers and dates go from first to last, and groups are in the order they
+  appear in the table.
+  The table can be in any order, and needs one row for each place and day.
+  A day that is in no row has no column.
+- `centred`: the name of one group, as in `centred = :place` for `(1 | place)`.
+  Its parameters are then `place = (σ, level)`, where `level` is the intercept
+  of each place, on the scale of the link, with the prior
+  `Normal(intercept, σ)`.
+  The model is the same, and a fit is much faster if each place has many
+  records.
+  With few records it can be slower.
+- `separate`: parameters that differ between groups, for a model of another
+  package that supports it.
+  With `(trend(week) | place)`, `separate = (; trend_place = :σ)` gives each
+  place its own `σ`, and a tuple of names does so for several parameters.
+  A formula in place of the name lets places inform each other, as in
+  `separate = (; trend_place = (; σ = @formula(log(σ) ~ 1 + (1 | place))))`.
+  It can have any term that a formula can, and reads one row for each place, so
+  its columns need one value for each place.
+  The parameters and priors of `σ` are then those of its formula.
+  For `(1 | place)` itself, `(; place = (; σ = @formula(log(σ) ~ 0 + region)))`
+  gives the places of each region a `σ`.
+
+# Examples
+
+```jldoctest
+using ComposableFormulas: effects
+using StatsModels
+
+people = [(; age, place) for place in (:n, :s) for age in (:child, :adult)]
+R = effects(@formula(log(R) ~ 1 + age + (1 | place)), people)
+θ = (fixed = [log(1.5), log(0.5)], place = (σ = 0.1, z = [0.0, 0.0]))
+round.(R(θ); digits = 2)
+
+# output
+
+4-element Vector{Float64}:
+ 1.5
+ 0.75
+ 1.5
+ 0.75
+```
+
+With `by`, the numbers form an array:
+
+```jldoctest
+using ComposableFormulas: effects
+using StatsModels
+
+table = [(; place, day) for place in (:north, :south) for day in 1:3]
+R = effects(@formula(mu ~ 0 + place + day), table; by = (:place, :day))
+R((; fixed = [10, 20, 1]))
+
+# output
+
+2×3 Matrix{Float64}:
+ 11.0  12.0  13.0
+ 21.0  22.0  23.0
+```
+
+The same effects for one person:
+
+```jldoctest
+using ComposableFormulas: effects
+using StatsModels
+
+people = [(; age) for age in (:child, :adult)]
+R = effects(@formula(log(R) ~ 1 + age), people)
+effects(R, (; age = :adult))((; fixed = [0.0, log(2)]))
+
+# output
+
+2.0
+```
+
+## `labels`
+
+    labels(part)
+
+What `coefnames` says about a term, such as the days it covers.
+
+The names of its parameters unless a term gives its own.
+
+# Arguments
+- `part`: what [`read_term`](@ref) returned.
+
+# Examples
+
+```julia
+ComposableFormulas.labels(w::Walk) = w.days
+```
+
+## `logit`
+
+    logit(p)
+
+The log odds of a share `p`, for the left side of a formula whose values lie
+between 0 and 1, from LogExpFunctions.jl.
+
+# Examples
+
+```jldoctest
+using ComposableFormulas: effects, logit
+using StatsModels
+
+p = effects(@formula(logit(p) ~ 1), [(; age = :child)])
+p((; fixed = [logit(0.25)]))
+
+# output
+
+1-element Vector{Float64}:
+ 0.25
+```
+
+## `offset`
+
+    offset(x)
+
+A known number for each row, added on the scale of the link, for the right side
+of a formula.
+
+It is usually the log of a population or of the time at risk, so that the other
+effects are on the rate.
+It has no parameter.
+The function is that of StatsAPI.jl, which other packages use too.
+
+# Examples
+
+```jldoctest
+using ComposableFormulas: effects, offset
+using StatsModels
+
+table = [(; population = 1000), (; population = 5000)]
+cases = effects(@formula(log(cases) ~ 1 + offset(log(population))), table)
+round.(cases((; fixed = [log(0.01)])); digits = 2)
+
+# output
+
+2-element Vector{Float64}:
+ 10.0
+ 50.0
+```
+
+## `parameters`
+
+    parameters(part)
+
+The parameters of a term, a named tuple of [`Parameter`](@ref)s.
+
+A fit takes them in this order.
+
+# Arguments
+- `part`: what [`read_term`](@ref) returned.
+
+# Examples
+
+```julia
+ComposableFormulas.parameters(w::Walk) = (
+    σ = Parameter(; lower = 0), z = Parameter(length(w.days)),
+)
+```
+
+## `priors`
+
+    priors(E)
+
+The prior of each parameter of the effects `E`, in the shape of the
+parameters.
+
+They are on the scale of the link, and unless `effects` was given others:
+
+- `Normal(0, 1)` for a number that can take any value: each fixed effect, the
+  intercept included, and each `z`, which makes groups similar to each other.
+- half of a `Normal(0, 0.5)` for a number above 0, such as `σ`, how much groups
+  differ.
+- `Uniform` for a number between two others.
+- the one that the term gives, if it has its own.
+- `nothing` for the `level` of a `centred` group, whose prior is
+  `Normal(intercept, σ)`.
+
+This needs Distributions.jl loaded.
+
+# Arguments
+- `E`: the effects, from [`effects`](@ref).
+
+# Examples
+
+```jldoctest
+using ComposableFormulas: effects, priors
+using StatsModels, Distributions
+
+table = [(; place) for place in (:north, :south)]
+R = effects(
+    @formula(log(R) ~ 1 + (1 | place)), table;
+    priors = (; place = (; σ = Exponential(0.2)))
+)
+mean(priors(R).place.σ)
+
+# output
+
+0.2
+```
+
+## `read_term`
+
+    read_term(model, columns, data, known)
+    read_term(model, columns, data, known, group)
+    read_term(model, columns, data, known, group; separate)
+
+Read the term `model(week)` of a formula, or `(model(week) | place)`, and
+return an object that describes it.
+
+This is where another package adds a term.
+Give it a method for the type of `model`, which is the object that the user
+named in the formula, or two if there can be one term for each `group`.
+Without the second, `(model(week) | place)` is an error.
+The function gives `nothing` for an ordinary function of the columns.
+What it returns can have any type, and needs methods of three more functions:
+
+- [`parameters`](@ref): its parameters.
+- [`at_rows`](@ref): its numbers for the rows of a table.
+- [`row_effects`](@ref): its effect in each row.
+
+[`labels`](@ref) is optional.
+Priors, parameters held fixed, printing and fitting then work with nothing
+more.
+
+# Arguments
+- `model`: the object called in the formula.
+- `columns`: what it is called with, a tuple of a `Symbol` for each column and
+  a number for each number.
+- `data`: a named tuple of the columns of the table.
+- `known`: the same for `levels`, which can have rows that are not in the
+  table, such as days to come.
+  It is the same as `data` if `effects` was given no `levels`.
+- `group`: the name of the column after `|`.
+
+# Keyword Arguments
+- `separate`: a tuple with the names of the parameters that each group has its
+  own of, from `separate` in `effects`.
+  It is given only if the user asks for it, and a method without this keyword
+  is an error then.
+
+# Examples
+
+A term that repeats every few days, with a number for each day of the cycle:
+
+```jldoctest
+using ComposableFormulas: Parameter, effects
+using StatsModels
+
+struct Cycle
+    period::Int
+end
+struct CycleTerm
+    period::Int
+    column::Symbol
+end
+ComposableFormulas.read_term(c::Cycle, columns, data, known) =
+    CycleTerm(c.period, only(columns))
+ComposableFormulas.parameters(c::CycleTerm) = (; height = Parameter(c.period))
+ComposableFormulas.at_rows(c::CycleTerm, data) = mod1.(data[c.column], c.period)
+ComposableFormulas.row_effects(phase::Vector{Int}, θ) = θ.height[phase]
+
+week = Cycle(7)
+R = effects(@formula(mu ~ 0 + week(day)), [(; day) for day in 6:9])
+R((; week = (; height = [1, 2, 3, 4, 5, 6, 7])))
+
+# output
+
+4-element Vector{Int64}:
+ 6
+ 7
+ 1
+ 2
+```
+
+## `row_effects`
+
+    row_effects(numbers, θ)
+
+The effect of a term in each row, a vector.
+
+It is on the scale of the link, and is added to those of the other terms.
+The sizes of `θ` have been checked.
+
+# Arguments
+- `numbers`: what [`at_rows`](@ref) returned.
+- `θ`: the parameters, in the shape of [`parameters`](@ref).
+
+# Examples
+
+```julia
+ComposableFormulas.row_effects(day::Vector, θ) = cumsum(θ.σ .* θ.z)[day]
+```
