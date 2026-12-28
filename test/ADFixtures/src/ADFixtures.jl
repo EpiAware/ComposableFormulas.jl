@@ -176,7 +176,8 @@ function problems()
         (name = "posterior", f = posterior, x = abs.(start(12))),
         (name = "a term of another package", f = walks, x = abs.(start(15))),
         (name = "posterior, a centred group", f = centred, x = abs.(start(10))),
-        (name = "posterior, pooled spreads", f = pooled, x = abs.(start(20))),
+        # Small, so that no risk rounds to 1 when a test doubles the values.
+        (name = "posterior, pooled spreads", f = pooled, x = abs.(start(20)) ./ 3),
         (name = "posterior, some fixed", f = partly, x = abs.(start(6))),
     ]
 end
