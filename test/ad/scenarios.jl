@@ -119,7 +119,8 @@ end
 # needs runtime activity, which Wren sets.
 @testitem "Effects can be copied inside a gradient" tags =
     [:ad, :enzyme, :enzyme_reverse] begin
-    using ADFixtures: AutoEnzyme, BY_WEEK, MANY, PAIRS, SIZED, TABLE, walk
+    using ADFixtures: AutoEnzyme, BY_WEEK, MANY, PAIRS, SIZED, TABLE,
+        turned_effects, walk
     using ComposableFormulas: effects, offset
     using DifferentiationInterface: gradient
     using Enzyme: Enzyme
@@ -129,6 +130,7 @@ end
     f = @formula(log(R) ~ 1 + age + (1 | place))
     group(x) = (fixed = x[1:2], place = (σ = x[3], z = x[4:6]))
     centred(x) = (fixed = x[1:2], place = (σ = x[3], level = x[4:6]))
+    covariates(x) = (fixed = x[1:4], place = (σ = x[5], z = x[6:8]))
     walks(x) = (
         fixed = x[1:1], walk_place = (
             σ = (fixed = x[2:2], place = (σ = x[3], z = x[4:6])),
@@ -143,6 +145,7 @@ end
             centred, 6,
         ),
         (effects(f, TABLE; priors = (; place = (; σ = 0.3))), group, 6),
+        (turned_effects(), covariates, 8),
         (
             effects(
                 @formula(

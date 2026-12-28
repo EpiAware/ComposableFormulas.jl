@@ -8,6 +8,7 @@ struct Info
     by::Any
     centred::Any
     separate::NamedTuple
+    qr::Bool
 end
 
 @doc raw"""
@@ -67,7 +68,7 @@ end
 
 # `table` is the one the user gave, as a single row gives a single number.
 function _effects(
-        terms, inverse, formula, table, priors, by, centred, separate
+        terms, inverse, formula, table, priors, by, centred, separate, qr
     )
     single = _is_row(table)
     data = single ? _columns(formula, [table]) : _columns(formula, table; by)
@@ -76,10 +77,10 @@ function _effects(
     _check_priors(priors, ps)
     return Effects(
         map(t -> at_rows(t, data), terms), _offsets(formula, data), inverse,
-        map(_shape, ps), _hold_mixed(_held(ps, priors), terms), arrangement,
+        map(_shape, ps), _hold_changed(_held(ps, priors), terms), arrangement,
         Info(
             formula, length(first(data)), terms, ps, priors, by, centred,
-            separate
+            separate, qr
         )
     )
 end

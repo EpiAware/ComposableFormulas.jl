@@ -22,6 +22,7 @@ module ComposableFormulas
 # included files.
 using Dates: TimeType
 using InverseFunctions: NoInverse, inverse
+using LinearAlgebra: UpperTriangular, norm, qr
 using LogExpFunctions: logit
 using Statistics: mean, median, std, var
 using StatsAPI: offset
@@ -47,6 +48,7 @@ public effects, offset, Effects, priors, Parameter, read_term, parameters,
 
 include("terms.jl")
 include("parameters.jl")
+include("rotate.jl")
 include("parts.jl")
 include("arrange.jl")
 include("effects.jl")

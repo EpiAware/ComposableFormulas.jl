@@ -80,6 +80,15 @@ vector.
   The parameters are `place = (σ, level)` whichever places are centred.
   Only the names in the chain itself differ, with `place.level` for the places
   that are and `place.z` for the others.
+- `qr`: with `true`, a fit works on uncorrelated numbers in place of the
+  coefficients of the covariates.
+  It is much faster if the covariates are correlated or far from 0.
+  The model is the same, with the priors on the coefficients as they were
+  written, which cannot have limits.
+  Only columns of numbers among the fixed effects change, and the parameters
+  are the usual ones.
+  In the chain itself `fixed_rotated` takes the place of `fixed`, and
+  `place.level_rotated` that of the `place.level` of a `centred` group.
 - `separate`: parameters that differ between groups, for a model of another
   package that supports it.
   With `(trend(week) | place)`, `separate = (; trend_place = :σ)` gives each
@@ -146,7 +155,7 @@ effects(R, (; age = :adult))((; fixed = [0.0, log(2)]))
 """
 function effects(
         formula::FormulaTerm, table; levels = table, priors = (;), by = nothing,
-        centred = nothing, separate = (;)
+        centred = nothing, separate = (;), qr = false
     )
     inverse = _inverse_link(formula.lhs)
     rhs = formula.rhs isa Tuple ? collect(Any, formula.rhs) : Any[formula.rhs]
@@ -176,17 +185,20 @@ function effects(
     )
     terms = _pool(NamedTuple(parts), apart, groups, table, levels)
     terms = _centre(terms, centred, data)
+    _asks_for(qr) && (terms = _rotate(terms, priors, data))
     return _effects(
-        terms, inverse, formula, table, priors, by, centred, separate
+        terms, inverse, formula, table, priors, by, centred, separate, qr
     )
 end
 
 function effects(E::Effects, table)
-    (; formula, terms, priors, by, centred, separate) = E.info
+    (; formula, terms, priors, by, centred, separate, qr) = E.info
     return _effects(
-        terms, E.inverse, formula, table, priors, by, centred, separate
+        terms, E.inverse, formula, table, priors, by, centred, separate, qr
     )
 end
+_asks_for(qr::Bool) = qr
+_asks_for(qr) = throw(ArgumentError("`qr` is `true` or `false`"))
 
 # The parameters to give each group its own of, as a tuple for each term, or as
 # a named tuple with their formulas.
@@ -256,7 +268,7 @@ function _centre(parts, group, data, rule)
     which = _which(rule, part.levels, data[group], group)
     (; term, levels, numeric) = fixed
     return merge(
-        parts, (; fixed = Fixed(term, levels, numeric, true)),
+        parts, (; fixed = Fixed(term, levels, numeric, true, nothing)),
         NamedTuple{(group,)}((Centred(part, which),))
     )
 end

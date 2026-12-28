@@ -117,6 +117,22 @@ const MIXED_PARTLY = mixed_problem(;
     )
 )
 mixed_partly(x) = logdensity(MIXED_PARTLY, x)
+# Covariates that a fit turns into uncorrelated ones, with every number fitted,
+# with a centred group, and with some numbers held.
+turned_effects(; keywords...) = effects(
+    @formula(logit(p) ~ 1 + age + week + log(1 + week) + (1 | place)), TABLE;
+    qr = true, keywords...
+)
+turned_problem(; keywords...) =
+    to_logdensity(turned_effects(; keywords...), DEATHS; loglik = deaths_score)
+const TURNED = turned_problem()
+turned(x) = logdensity(TURNED, x)
+const TURNED_CENTRED = turned_problem(; centred = :place)
+turned_centred(x) = logdensity(TURNED_CENTRED, x)
+const TURNED_PARTLY = turned_problem(;
+    centred = (; place = [TABLE[1].place]), priors = (; place = (; σ = 0.4))
+)
+turned_partly(x) = logdensity(TURNED_PARTLY, x)
 
 # A term as another package adds one: a walk in each place, with `σ` and `z`.
 struct Walk end
@@ -195,6 +211,15 @@ function problems()
         (
             name = "posterior, centred in part, some fixed", f = mixed_partly,
             x = start(5),
+        ),
+        (name = "posterior, qr", f = turned, x = abs.(start(8))),
+        (
+            name = "posterior, qr and a centred group", f = turned_centred,
+            x = abs.(start(8)),
+        ),
+        (
+            name = "posterior, qr and some fixed", f = turned_partly,
+            x = start(7),
         ),
         # Small, so that no risk rounds to 1 when a test doubles the values.
         (name = "posterior, pooled", f = pooled, x = abs.(start(20) / 3)),

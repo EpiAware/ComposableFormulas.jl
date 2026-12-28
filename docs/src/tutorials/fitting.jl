@@ -81,6 +81,9 @@ chain = Wren.nuts(
 # With 3 places of 100 records and 17 of a single one, it was at least 3 times as fast as either of the others.
 # If most places have more than that, `centred = :place` was the fastest.
 #
+# With covariates that are correlated or far from 0, such as two temperatures, `qr = true` makes the fit faster.
+# The model and the priors are the same, and `to_parameters` gives the usual coefficients.
+#
 # ## The effects
 #
 # `to_parameters` gives the draws of each parameter.
