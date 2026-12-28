@@ -1,0 +1,61 @@
+# ComposableFormulas.jl
+
+> Effects of age, place and other groups on any number in a model, written as a formula over a table.
+
+Base URL: https://composableformulas.epiaware.org/previews/PR6/
+
+Repository: https://github.com/EpiAware/ComposableFormulas.jl. Load only the individual `.md` pages needed for your task, or query live installed docstrings with `@doc ComposableFormulas.<symbol>`.
+
+### Public API
+
+Full signatures and docstrings live in [Public API](lib/public.md) or via `@doc ComposableFormulas.<symbol>`.
+
+- `Effects`: The effects that `effects` builds from a formula and a table: a function from parameters to one number for each row.
+- `Parameter`: The size and range of one parameter of a term.
+- `at_rows`: The numbers of a term that `row_effects` needs for the rows of `data`, as an object of any type.
+- `effects`: The effects that a formula describes, as a function from parameters to one number for each row of `table`, in the order of its rows.
+- `labels`: What `coefnames` says about a term, such as the days it covers.
+- `logit`: The log odds of a share `p`, for the left side of a formula whose values lie between 0 and 1, from LogExpFunctions.jl.
+- `offset`: A known number for each row, added on the scale of the link, for the right side of a formula.
+- `parameters`: The parameters of a term, a named tuple of `Parameter`s.
+- `priors`: The prior of each parameter of the effects `E`, in the shape of the parameters.
+- `read_term`: Read the term `model(week)` of a formula, or `(model(week) | place)`, and return an object that describes it.
+- `row_effects`: The effect of a term in each row, a vector.
+
+## Overview
+
+- [Home](index.md): Effects of age, place and other groups on any number in a model, written as a formula over a table.
+- [Release notes](release-notes.md): Every release of this package is published as a GitHub release.
+
+## Tutorials
+
+- [Overview](tutorials/index.md): The risk of death rises with age.
+- [Effects of groups](tutorials/groups.md): This page is for anyone who needs a number in a model, such as a reproduction number R, to depend on who and where people are.
+- [Fitting a formula](tutorials/fitting.md): This page is for anyone with data that depend on age, place or other groups, who wants to estimate the effects.
+- [From a formula to infections](tutorials/renewal.md): This page is for anyone who wants infections in several places, with a reproduction number R that differs between them.
+- [Formulas in a patient pathway](tutorials/pathway.md): This page is for anyone who follows patients through several events, with delays and risks that depend on who they are.
+
+## How-to guides
+
+- [If you know brms or lme4](how-to/brms.md): This page is for people who write formulas in R, and lists what to write here.
+- [Add a term from your own package](how-to/new-term.md): This page is for package authors who want their model to work inside a formula, as in `trend(week)`.
+
+## Reference
+
+- [Public API](lib/public.md): Full public API reference for ComposableFormulas.jl.
+- [Internal API](lib/internals.md): Internal implementation documentation for ComposableFormulas.jl.
+- [Distributions](extensions/distributions.md): Gives each parameter of a formula a prior, as a Distributions.jl distribution.
+- [Distributions + DistributionsInference](extensions/distributions-inference.md): Lets DistributionsInference.jl fit a formula: `to_logdensity`, `to_wren` and `to_turing` take effects in place of a distribution, and the likelihood receives the number for each row.
+- [EnzymeCore](extensions/enzyme-core.md): Stops Enzyme.jl in forward mode where it has taken a constant parameter for its own derivative, as the gradient would be wrong.
+- [Mooncake](extensions/mooncake.md): Marks the names and levels that effects were built from as constant for Mooncake.jl, so that a gradient does no work for them.
+
+## Benchmarks
+
+- [AD comparison](benchmarks/ad-comparison.md): What each AD backend costs on ComposableFormulas.jl's shared AD scenario set.
+
+## Development
+
+- [Overview](developer/index.md): This page is for anyone working on `ComposableFormulas` itself.
+- [Contributing](developer/contributing.md): This page is for anyone opening an issue or pull request on `ComposableFormulas`.
+- [Release process](developer/release-process.md): This page is for maintainers releasing a new version of `ComposableFormulas`.
+
