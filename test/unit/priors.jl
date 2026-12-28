@@ -571,7 +571,7 @@ end
 
     y = zeros(9)
     normal(m, y) = sum(logpdf.(Normal.(m, 1), y))
-    needs(formula, names; keywords...) = begin
+    function needs(formula, names; keywords...)
         E = effects(formula, table; levels, keywords...)
         @test model_priors(E) == Symbol.(names)
         isempty(names) && return
@@ -605,4 +605,36 @@ end
         separate = (; walk_place = (; σ = pooled))
     )
     needs(@formula(mu ~ 1 + bend(size)), [])
+
+    # A term has to say so itself if it has an array.
+    struct Steps end
+    struct StepsTerm{Said}
+        said::Said
+    end
+    (::Steps)(x, said) = x
+    said = Ref{Any}(nothing)
+    ComposableFormulas.read_term(::Steps, columns, data, known) =
+        StepsTerm(said[])
+    ComposableFormulas.parameters(::StepsTerm) =
+        (scale = Parameter(; lower = 0), height = Parameter(3))
+    ComposableFormulas.at_rows(::StepsTerm, data) = Int.(data.day)
+    ComposableFormulas.row_effects(day::Vector{Int}, θ) =
+        θ.scale .* θ.height[day]
+    ComposableFormulas.model_priors(s::StepsTerm) = s.said
+    steps = Steps()
+    f = @formula(mu ~ 1 + steps(day))
+    unsaid = ["`steps` does not say", "`height`", "StepsTerm"]
+    @test_throws unsaid to_logdensity(
+        effects(f, table), y; loglik = normal, priors = false
+    )
+    # A fit with priors does not ask.
+    @test to_logdensity(effects(f, table), y; loglik = normal) isa Any
+    said[] = (:heigth,)
+    @test_throws ["`heigth`", "`scale`, `height`"] model_priors(
+        effects(f, table)
+    )
+    said[] = (:height,)
+    needs(f, ["steps.height"])
+    said[] = ()
+    needs(f, [])
 end

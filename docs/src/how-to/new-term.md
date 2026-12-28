@@ -30,6 +30,7 @@ function ComposableFormulas.at_rows(w::WalkTerm, data)
     return Int.(data[w.column] .- first(w.days) .+ 1)
 end
 ComposableFormulas.row_effects(day::Vector{Int}, θ) = cumsum(θ.σ .* θ.z)[day]
+ComposableFormulas.model_priors(::WalkTerm) = (:z,)
 nothing # hide
 ```
 
@@ -52,6 +53,7 @@ The name `trend` is the one the user chose, and labels the parameters.
 | [`at_rows`](@ref ComposableFormulas.at_rows) | What the values need for the rows of a table |
 | [`row_effects`](@ref ComposableFormulas.row_effects) | The effect in each row |
 | [`labels`](@ref ComposableFormulas.labels) | What `coefnames` says, if the names of the parameters are not enough |
+| [`model_priors`](@ref ComposableFormulas.model_priors) | Which parameters have a prior that is part of the model |
 
 The checks on sizes, the priors, the parameters held fixed and the fit all come from `parameters`.
 
@@ -63,9 +65,9 @@ ComposableFormulas.priors(R).trend.σ
 This is half of a normal distribution, as `σ` cannot go below 0.
 Give `Parameter` a `prior` where the range does not lead to a good one.
 
-Call the standard draws of a term `z`.
-In a term without one, any array that can take any value is taken as drawn from its prior.
-A fit without priors refuses a formula with such draws, as the data alone cannot say what the steps are.
+The prior of `z` is part of the model, as it says that the steps are similar in size.
+With `model_priors` a maximum likelihood fit, which has no priors, refuses the term with a clear error.
+A term with arrays and no such method is refused too, so return `()` if none of its priors are part of the model.
 
 ## What `at_rows` returns
 

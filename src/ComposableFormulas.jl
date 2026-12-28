@@ -44,7 +44,7 @@ include("docstrings.jl")
 export logit
 # `offset` is the function of StatsAPI, as other packages have it too.
 public effects, offset, Effects, priors, Parameter, read_term, parameters,
-    at_rows, row_effects, labels
+    at_rows, row_effects, labels, model_priors
 
 include("terms.jl")
 include("parameters.jl")

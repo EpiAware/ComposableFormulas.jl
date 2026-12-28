@@ -6,8 +6,8 @@ receives the number for each row.
 module ComposableFormulasDistributionsInferenceExt
 
 using ComposableFormulas: AroundIntercept, Effects, Mixed, Parameter,
-    PartlyHeld, Rotated, _drawn_in,
-    _centred_logprior, _is_centred, _turn_back, _unflatten, coefnames, priors
+    PartlyHeld, Rotated, _centred_logprior, _drawn_in, _is_centred, _turn_back,
+    _unflatten, coefnames, priors
 using Distributions: Distribution, Normal, UnivariateDistribution, insupport,
     logpdf, mean, median, product_distribution
 using DistributionsInference: FlexiChains

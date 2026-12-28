@@ -228,3 +228,28 @@ ComposableFormulas.labels(w::Walk) = w.days
 labels(part) = _labels(parameters(part))
 _labels(ps::NamedTuple) = collect(keys(ps))
 _labels(p::Parameter) = collect(1:prod(p.size))
+
+@doc raw"""
+    model_priors(part)
+
+The names of the parameters of a term whose prior is part of the model, a tuple.
+
+Such a prior says how the numbers vary, as for the steps of a random walk, and
+the data alone cannot place them.
+A fit without priors refuses a formula with any.
+The prior of a coefficient, or of how large the steps are, is not part of the
+model.
+
+A term with only single numbers has none.
+One with arrays needs a method, and returns `()` if it has none.
+
+# Arguments
+- `part`: what [`read_term`](@ref) returned.
+
+# Examples
+
+```julia
+ComposableFormulas.model_priors(w::Walk) = (:z,)
+```
+"""
+model_priors(part) = nothing

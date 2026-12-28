@@ -279,6 +279,7 @@ end
         CartesianIndex.(Int.(indexin(data[w.group], w.levels)), data.day)
     ComposableFormulas.row_effects(at::Vector{<:CartesianIndex}, θ) =
         cumsum(θ.σ .* θ.z; dims = 2)[at]
+    ComposableFormulas.model_priors(::OwnWalkTerm) = (:z,)
     walk = OwnWalk()
 
     # A term without groups, for the inner formula.
