@@ -7,7 +7,7 @@
 #
 # In a random walk, `σ` is the size of the daily steps.
 # This is a small one, made as in [Add a term from your own package](@ref new-term).
-# [ComposableTimeSeries](https://composabletimeseries.epiaware.org/dev/) has ready-made models.
+# [ComposableTimeSeries](https://composabletimeseries.epiaware.org/dev/) has ready-made models, and its page "Series in a formula using ComposableFormulas" uses them as terms.
 
 using ComposableFormulas: ComposableFormulas, Parameter, effects
 using StatsModels, Distributions
