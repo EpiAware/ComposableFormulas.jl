@@ -6,8 +6,10 @@ function _in_order(priors, terms::NamedTuple)
     priors isa NamedTuple && haskey(priors, :fixed) && haskey(terms, :fixed) ||
         return priors
     given = priors.fixed isa Pair ? [priors.fixed] : priors.fixed
-    given isa AbstractVector && any(g -> g isa Pair, given) || return priors
-    all(g -> g isa Pair, given) || throw(
+    given isa AbstractVector || return priors
+    is_pair = Bool[g isa Pair for g in given]
+    any(is_pair) || return priors
+    all(is_pair) || throw(
         ArgumentError(
             "the priors for `fixed` are either all given by name, as in " *
                 "`[\"x\" => 0]`, or one for each coefficient"
