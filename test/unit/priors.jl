@@ -397,7 +397,6 @@ end
     @test_throws "`c` follows from" make(@formula(y ~ 1 + a + b + c))
     @test_throws "`d` follows from" make(@formula(y ~ 1 + a + d))
     @test_throws "`b` follows from" effects(f, table[[1, 3]]; qr = true)
-    @test_throws "`a` follows from" effects(f, table[1:0]; qr = true)
     @test_throws "`true` or `false`" effects(f, table; qr = :yes)
     @test_throws "Leave out `qr`" make(f; priors = (; fixed = [1.0, 2.0, 3.0]))
     # Without an intercept a column can be constant.

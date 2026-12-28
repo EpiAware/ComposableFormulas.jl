@@ -39,7 +39,7 @@ end
 
 function _rotation(X, columns, names, has_intercept)
     n, k = size(X)
-    average = has_intercept && n > 0 ? mean(X; dims = 1) : zeros(1, k)
+    average = has_intercept ? mean(X; dims = 1) : zeros(1, k)
     # Rows of zeros change nothing, and make `R` square with fewer rows than
     # covariates.
     R = qr([X .- average; zeros(k, k)]).R
