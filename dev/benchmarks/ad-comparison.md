@@ -59,10 +59,19 @@ backend_entries = ADFixtures.backends()
 scenario_list = ADFixtures.scenarios();
 # A package can keep the page cheap by benchmarking a subset: an optional
 # `ADFixtures.benchmark_scenario_names()` returns the scenario names to keep,
-# and the managed page itself stays unedited.
+# and the managed page itself stays unedited. The page then says how many of
+# the registry's scenarios it times.
+selection_note = ""
 if isdefined(ADFixtures, :benchmark_scenario_names)
     keep_names = Set(String.(ADFixtures.benchmark_scenario_names()))
+    n_registry = length(scenario_list)
     scenario_list = filter(s -> s.name in keep_names, scenario_list)
+    if length(scenario_list) < n_registry
+        selection_note = "This page times $(length(scenario_list)) of the " *
+            "$(n_registry) scenarios that the gradient tests cover; the " *
+            "full list is in [`test/ADFixtures`]" *
+            "(https://github.com/EpiAware/ComposableFormulas.jl/tree/main/test/ADFixtures)."
+    end
 end;
 ```
 
@@ -359,7 +368,7 @@ no_data_text = "No measurements are available for this build.";
 ```
 
 ```julia
-MarkdownOutput(status_note)
+MarkdownOutput(join(filter(!isempty, [selection_note, status_note]), "\n\n"))
 ```
 
 ### Summary
@@ -384,13 +393,13 @@ have_data ? markdown_table(with_crashes(summarise(rel, n_total))) :
 
 | Backend                | Relative time | Relative allocations | Scenarios |
 |:---------------------- | -------------:| --------------------:| ---------:|
-| ForwardDiff            |           1.0 |                  1.0 |     12/12 |
-| Enzyme reverse         |          1.22 |                 0.28 |     12/12 |
-| ReverseDiff (compiled) |          1.55 |                 0.05 |     12/12 |
-| Mooncake reverse       |          1.62 |                 0.38 |     12/12 |
-| Enzyme forward         |          1.66 |                 1.34 |     12/12 |
-| Mooncake forward       |          7.53 |                 2.73 |     12/12 |
-| ReverseDiff (tape)     |          7.99 |                  1.7 |     12/12 |
+| Enzyme reverse         |          0.98 |                 0.34 |     19/19 |
+| ForwardDiff            |           1.0 |                  1.0 |     19/19 |
+| Enzyme forward         |          1.44 |                 1.45 |     19/19 |
+| ReverseDiff (compiled) |          1.87 |                 0.11 |     19/19 |
+| Mooncake reverse       |           2.1 |                 0.44 |     19/19 |
+| ReverseDiff (tape)     |           8.7 |                 1.91 |     19/19 |
+| Mooncake forward       |          8.83 |                 2.93 |     19/19 |
 
 ### Spread across scenarios
 

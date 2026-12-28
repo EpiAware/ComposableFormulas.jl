@@ -89,6 +89,12 @@ warmup_stages = Wren.DynamicHMC.default_warmup_stages(; M = Symmetric)
 
 With few records in each place, use neither.
 
+If a few places have many records and most have almost none, centre only the few. `centred = (; place = >=(50))` centres each place with 50 or more rows in the table, and `centred = (; place = ["north"])` those that are named. With 3 places of 100 records and 17 of a single one, it was at least 3 times as fast as either of the others. If most places have more than that, `centred = :place` was the fastest.
+
+A number in place of a prior holds a parameter fixed, and pairs name single coefficients. `priors = (; fixed = ["age: Adult" => 0, "age: Old" => Normal(0, 0.5)])` holds the first at 0, gives the second its own prior, and leaves the others with the default.
+
+With covariates that are correlated or far from 0, such as two temperatures, `qr = true` makes the fit faster. The model and the priors are the same, and `to_parameters` gives the usual coefficients.
+
 ## The effects
 
 `to_parameters` gives the draws of each parameter. The bars are 90% intervals, and the crosses the effects that drew the data.

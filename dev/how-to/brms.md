@@ -4,22 +4,22 @@ This page is for people who write formulas in R, and lists what to write here. S
 
 ## Formulas
 
-| In R                                | Here                                                                                                                   |
-|:----------------------------------- |:---------------------------------------------------------------------------------------------------------------------- |
-| `1 + age`, `0 + age`, `age * place` | The same                                                                                                               |
-| `age - 1`                           | `0 + age`                                                                                                              |
-| `age:place`                         | `age & place`                                                                                                          |
-| `age / place`                       | `age + age & place`, as `x / week` divides one column by the other                                                     |
-| `(x + week)^2`                      | `x * week`                                                                                                             |
-| `I(x^2)`                            | `x^2`                                                                                                                  |
-| `factor(year)`                      | A column of text or symbols in the table                                                                               |
-| `scale(x)`, `x - mean(x)`           | A column in the table, as a function gets one row at a time                                                            |
-| `offset(log(population))`           | The same, after `using ComposableFormulas: offset`                                                                     |
-| `ar()`, `arma()`, `gp(week)`        | `trend(week)`, where `trend` is a model from ComposableTimeSeries                                                      |
-| `s(x)`                              | Splines are not available, but a smooth series over time is, and [a package can add a term](/how-to/new-term#new-term) |
-| `poly(x, 2)`                        | `x + x^2`, the same curve with other parameters                                                                        |
+| In R                                | Here                                                                                                                            |
+|:----------------------------------- |:------------------------------------------------------------------------------------------------------------------------------- |
+| `1 + age`, `0 + age`, `age * place` | The same                                                                                                                        |
+| `age - 1`                           | `0 + age`                                                                                                                       |
+| `age:place`                         | `age & place`                                                                                                                   |
+| `age / place`                       | `age + age & place`, as `x / week` divides one column by the other                                                              |
+| `(x + week)^2`                      | `x * week`                                                                                                                      |
+| `I(x^2)`                            | `x^2`                                                                                                                           |
+| `factor(year)`                      | A column of text or symbols in the table                                                                                        |
+| `scale(x)`, `x - mean(x)`           | A column in the table, as a function gets one row at a time                                                                     |
+| `offset(log(population))`           | The same, after `using ComposableFormulas: offset`                                                                              |
+| `ar()`, `arma()`, `gp(week)`        | `trend(week)`, where `trend` is a model from ComposableTimeSeries                                                               |
+| `s(age)`                            | `trend(age)`, where `trend = chain(RandomWalk(), Spline(60; every = 16))` is from ComposableTimeSeries and 60 is the oldest age |
+| `poly(x, 2)`                        | `x + x^2`, the same curve with other parameters                                                                                 |
 
-[ComposableTimeSeries](https://composabletimeseries.epiaware.org/dev/) has autoregressions, random walks, ARIMA models and Gaussian processes. Its page "Series in a formula using ComposableFormulas" shows how to use one as a term.
+[ComposableTimeSeries](https://composabletimeseries.epiaware.org/dev/) has autoregressions, random walks, ARIMA models, Gaussian processes and splines. Its page "Series in a formula using ComposableFormulas" shows how to use one as a term. Its spline is a random walk on the coefficients of B-splines, so it is not the same smooth as the thin plate of mgcv, which `s` uses. Other terms can come from any package, as in [Add a term from your own package](/how-to/new-term#new-term).
 
 ## Groups
 
@@ -30,7 +30,7 @@ This page is for people who write formulas in R, and lists what to write here. S
 | `(1 + x \| place)`              | `(1 \| place) + (x \| place)`, two independent terms with no correlation            |
 | `(1 + x \|\| place)`            | `(1 \| place) + (x \| place)`                                                       |
 | `(1 \| gr(place, by = region))` | `(1 \| place)`, with `separate = (; place = (; σ = @formula(log(σ) ~ 0 + region)))` |
-| `(1 \| place:age)`              | `(1 \| pair)`, with a column `pair` that joins the two                              |
+| `(1 \| place:age)`              | `(1 \| place & age)`                                                                |
 
 ## Around the formula
 - The left side names the number that the formula gives, not a column of data, and its function is the link.
@@ -38,5 +38,7 @@ This page is for people who write formulas in R, and lists what to write here. S
 - Data and weights go in the likelihood, as in [Fitting a formula](/tutorials/fitting#fitting).
 
 - Priors go in `priors`, by the name of the parameter, as in `priors = (; fixed = Normal(0, 0.5))`.
+
+- `set_prior("constant(0)", coef = "x")` is `priors = (; fixed = ["x" => 0])`.
 
 - `coefnames` says what each parameter is.

@@ -72,7 +72,7 @@ draw(
 )
 ```
 
-![](utsfhmi.png){width=600px height=450px}
+![](uamkrvr.png){width=600px height=450px}
 
 ## Related packages
 - [ReproductionNumber.jl](https://github.com/EpiAware/ReproductionNumber.jl) turns an R for each group and day into infections.

@@ -4,7 +4,7 @@ This page is for anyone with a series in each place, some of which change faster
 
 ## A walk in each place
 
-In a random walk, `σ` is the size of the daily steps. This is a small one, made as in [Add a term from your own package](/how-to/new-term#new-term). [ComposableTimeSeries](https://composabletimeseries.epiaware.org/dev/) has ready-made models.
+In a random walk, `σ` is the size of the daily steps. This is a small one, made as in [Add a term from your own package](/how-to/new-term#new-term). [ComposableTimeSeries](https://composabletimeseries.epiaware.org/dev/) has ready-made models, and its page "Series in a formula using ComposableFormulas" uses them as terms.
 
 ```julia
 using ComposableFormulas: ComposableFormulas, Parameter, effects

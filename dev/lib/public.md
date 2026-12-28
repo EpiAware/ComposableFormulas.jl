@@ -133,6 +133,8 @@ The right side is a sum of terms:
   parameters `x_place = (σ, z)`.
   It adds no intercept for each place, unlike in lme4, so write
   `(1 | place) + (x | place)` for both, which are then independent.
+- `(1 | day & place)` has a number for each combination of a day and a place in
+  the table, with the parameters `day_place = (σ, z)`.
 
 A column of numbers is a number, and any other column holds groups.
 The values of a group are in the order they first appear in `levels`, and a
@@ -166,6 +168,10 @@ vector.
   They have the names of the parameters, as in
   `(fixed = Normal(0, 0.5), place = (; σ = Exponential(0.2)))`.
   A number in place of a distribution holds that parameter fixed.
+  To name coefficients, use pairs, as in
+  `fixed = ["day: sunday" => 0, "x" => Normal(0, 0.5)]`, where the others keep
+  their default prior.
+  The chain itself then has `fixed_estimated`, those that are not held.
 - `by`: columns to arrange the numbers by, as in `by = (:place, :day)`, which
   gives a matrix with a row for each place and a column for each day.
   Numbers and dates go from first to last, and groups are in the order they
@@ -179,6 +185,24 @@ vector.
   The model is the same, and a fit is much faster if each place has many
   records.
   With few records it can be slower.
+  To centre some places and not others, give their names, as in
+  `centred = (; place = ["north", "south"])`, or a condition on the number of
+  rows of a place in the table, as in `centred = (; place = >=(50))` for 50 or
+  more.
+  A row that counts many records is still one row.
+  This helps if a few places have many records and most have almost none.
+  The parameters are `place = (σ, level)` whichever places are centred.
+  Only the names in the chain itself differ, with `place.level` for the places
+  that are and `place.z` for the others.
+- `qr`: with `true`, a fit works on uncorrelated numbers in place of the
+  coefficients of the covariates.
+  It is much faster if the covariates are correlated or far from 0.
+  The model is the same, with the priors on the coefficients as they were
+  written, which cannot have limits.
+  Only columns of numbers among the fixed effects change, and the parameters
+  are the usual ones.
+  In the chain itself `fixed_rotated` takes the place of `fixed`, and
+  `place.level_rotated` that of the `place.level` of a `centred` group.
 - `separate`: parameters that differ between groups, for a model of another
   package that supports it.
   With `(trend(week) | place)`, `separate = (; trend_place = :σ)` gives each
