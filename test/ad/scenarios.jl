@@ -138,6 +138,10 @@ end
     cases = (
         (effects(f, TABLE), group, 6),
         (effects(f, TABLE; centred = :place), centred, 6),
+        (
+            effects(f, TABLE; centred = (; place = [TABLE[1].place])),
+            centred, 6,
+        ),
         (effects(f, TABLE; priors = (; place = (; σ = 0.3))), group, 6),
         (
             effects(

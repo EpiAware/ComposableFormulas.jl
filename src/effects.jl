@@ -6,7 +6,7 @@ struct Info
     parameters::NamedTuple
     priors::NamedTuple
     by::Any
-    centred::Union{Nothing, Symbol}
+    centred::Any
     separate::NamedTuple
 end
 
@@ -76,7 +76,7 @@ function _effects(
     _check_priors(priors, ps)
     return Effects(
         map(t -> at_rows(t, data), terms), _offsets(formula, data), inverse,
-        map(_shape, ps), _held(ps, priors), arrangement,
+        map(_shape, ps), _hold_mixed(_held(ps, priors), terms), arrangement,
         Info(
             formula, length(first(data)), terms, ps, priors, by, centred,
             separate

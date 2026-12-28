@@ -38,6 +38,8 @@ end
 # intercept of the formula.
 struct Centred
     groups::Groups
+    "Whether a fit works on the level of each group, or on its `z`."
+    which::Vector{Bool}
 end
 
 struct CentredNumbers
@@ -226,19 +228,69 @@ _weighted(z, weight) = z .* weight
 
 # == a centred group ==
 
+# How a fit works on the levels when only some are centred. Its vector has the
+# levels that are, and then `z` for the others, whose `level` is
+# `intercept + σ * z`. This stands in `held` for the levels.
+struct Mixed
+    "The place of each level in the vector."
+    at::Vector{Int}
+    "1 for a level that is centred, and 0 for one that is not."
+    centred::Vector{Float64}
+    "1 for a level that is not centred, and 0 for one that is."
+    other::Vector{Float64}
+end
+function Mixed(which)
+    order = [findall(which); findall(!, which)]
+    return Mixed(invperm(order), Float64.(which), Float64.(.!which))
+end
+
+_read(p::Shape{1}, held::Mixed, x, i) = x[(i - 1) .+ held.at], i + only(p.size)
+
+# `held`, with the levels of a group that is centred in part.
+_hold_mixed(held, terms) = NamedTuple{keys(held)}(
+    map((h, t) -> _mix(h, t), values(held), values(terms))
+)
+_mix(held, term) = held
+_mix(held, term::Centred) = held.level === nothing && !all(term.which) ?
+    merge(held, (; level = Mixed(term.which))) : held
+
+# The levels themselves, from what a fit works on.
+_to_levels(E, θ) = NamedTuple{keys(θ)}(_settle(values(E.held), values(θ), θ))
+_settle(::Tuple{}, ::Tuple{}, θ) = ()
+_settle(held::Tuple, each::Tuple, θ) = (
+    _levels(first(held), first(each), θ),
+    _settle(Base.tail(held), Base.tail(each), θ)...,
+)
+_levels(held, part, θ) = part
+function _levels(held::NamedTuple{(:σ, :level), <:Tuple{Any, Mixed}}, part, θ)
+    (; centred, other) = held.level
+    # Each product has one constant array, as Enzyme needs runtime activity
+    # for one in a longer broadcast.
+    from_z = first(θ.fixed) .+ part.σ .* part.level
+    level = (part.level .* centred) .+ (from_z .* other)
+    return (; part.σ, level)
+end
+
 _is_centred(E) = _any_centred(values(E.parts))
 _any_centred(::Tuple{}) = false
 _any_centred(parts::Tuple) =
     first(parts) isa CentredNumbers || _any_centred(Base.tail(parts))
 
-# The log density of the levels around the intercept, or 0 for no such group.
-_centred_logprior(E, θ) = _sum_levels(values(E.parts), values(θ), θ)
-_sum_levels(::Tuple{}, ::Tuple{}, θ) = 0.0
-_sum_levels(parts::Tuple, each::Tuple, θ) = first(parts) isa CentredNumbers ?
-    _around(first(each), first(θ.fixed)) :
-    _sum_levels(Base.tail(parts), Base.tail(each), θ)
-function _around((; σ, level), intercept)
-    σ > 0 || return oftype(float(σ + intercept), -Inf)
-    squares = sum(abs2, level .- intercept)
-    return -length(level) * (log(σ) + log(2π) / 2) - squares / (2 * σ^2)
+# The log density of the centred levels around the intercept, or 0 for no such
+# group. The others have a prior on `z`.
+_centred_logprior(E, θ) =
+    _sum_levels(values(E.parts), values(E.held), values(θ), θ)
+_sum_levels(::Tuple{}, ::Tuple{}, ::Tuple{}, θ) = 0.0
+_sum_levels(parts::Tuple, held::Tuple, each::Tuple, θ) =
+    first(parts) isa CentredNumbers ?
+    _around(first(each), first(θ.fixed), first(held).level) :
+    _sum_levels(Base.tail(parts), Base.tail(held), Base.tail(each), θ)
+_around((; σ, level), intercept, held) =
+    _normal(σ, length(level), sum(abs2, level .- intercept))
+_around((; σ, level), intercept, held::Mixed) = _normal(
+    σ, sum(held.centred), sum(abs2.(level .- intercept) .* held.centred)
+)
+function _normal(σ, n, squares)
+    σ > 0 || return oftype(float(σ + squares), -Inf)
+    return -n * (log(σ) + log(2π) / 2) - squares / (2 * σ^2)
 end

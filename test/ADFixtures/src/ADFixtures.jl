@@ -102,6 +102,21 @@ const CENTRED = to_logdensity(
     ), DEATHS; loglik = deaths_score
 )
 centred(x) = logdensity(CENTRED, x)
+# The same with one place centred, and with `σ` or the slopes held fixed.
+mixed_problem(; priors = (;)) = to_logdensity(
+    effects(
+        @formula(logit(p) ~ 1 + age + (1 | place) + (week | place)), TABLE;
+        centred = (; place = [TABLE[1].place]), priors
+    ), DEATHS; loglik = deaths_score
+)
+const MIXED = mixed_problem()
+mixed(x) = logdensity(MIXED, x)
+const MIXED_PARTLY = mixed_problem(;
+    priors = (
+        place = (; σ = 0.4), week_place = (σ = 0.3, z = [0.5, -0.2, 0.1]),
+    )
+)
+mixed_partly(x) = logdensity(MIXED_PARTLY, x)
 
 # A term as another package adds one: a walk in each place, with `σ` and `z`.
 struct Walk end
@@ -176,6 +191,11 @@ function problems()
         (name = "posterior", f = posterior, x = abs.(start(12))),
         (name = "a term of another package", f = walks, x = abs.(start(15))),
         (name = "posterior, a centred group", f = centred, x = abs.(start(10))),
+        (name = "posterior, centred in part", f = mixed, x = abs.(start(10))),
+        (
+            name = "posterior, centred in part, some fixed", f = mixed_partly,
+            x = start(5),
+        ),
         # Small, so that no risk rounds to 1 when a test doubles the values.
         (name = "posterior, pooled", f = pooled, x = abs.(start(20) / 3)),
         (name = "posterior, some fixed", f = partly, x = abs.(start(6))),

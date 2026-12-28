@@ -192,3 +192,80 @@ end
         to_turing(E, deaths; loglik = score), (; d = θ)
     ) ≈ logdensity(density(E), [truth.fixed; σ; a .+ σ .* z]) rtol = 1.0e-10
 end
+
+@testitem "some places centred is the same model" setup = [Fitting] begin
+    using ComposableFormulas: ComposableFormulas
+    using DistributionsInference: estimated_rows, to_parameter_distribution
+    using StableRNGs: StableRNG
+    using Statistics: mean, std
+    using Turing: DynamicPPL
+    using Wren: Wren
+
+    # Places 1 to 4 have 6 rows, 5 to 8 have 3, and 9 has none.
+    levels = [(; age, place) for place in 1:9 for age in (:child, :adult, :old)]
+    table = [people; people[1:12]]
+    make(; keywords...) = effects(formula, table; levels, keywords...)
+    plain, all_centred = make(), make(; centred = :place)
+    z = [truth.place.z; 0.5]
+    (; fixed), σ = truth, truth.place.σ
+    level = fixed[1] .+ σ .* z
+    deaths = rand.(StableRNG(1), died.(plain((; fixed, place = (; σ, z)))))
+    density(E, x) = logdensity(to_logdensity(E, deaths; loglik = score), x)
+    expected = density(plain, [fixed; σ; z])
+    @test density(all_centred, [fixed; σ; level]) ≈ expected - 9 * log(σ)
+
+    rules = (
+        [2, 9] => [2, 9], (3,) => [3], >=(6) => 1:4, >=(1) => 1:8,
+        >=(100) => Int[], >=(0) => 1:9, (n -> n == 3) => 5:8,
+    )
+    for (rule, which) in rules
+        E = make(; centred = (; place = rule))
+        others = setdiff(1:9, which)
+        x = [fixed; σ; level[which]; z[others]]
+        @test density(E, x) ≈ expected - length(which) * log(σ)
+        # Calls do not depend on what is centred.
+        θ = (; fixed, place = (; σ, level))
+        @test (@inferred E(θ)) ≈ all_centred(θ)
+        @test coefnames(E) == coefnames(all_centred)
+        names = [row.name for row in estimated_rows(E)]
+        @test (Symbol("place.level") in names) == !isempty(which)
+        @test (Symbol("place.z") in names) == !isempty(others)
+    end
+
+    E = make(; centred = (; place = >=(6)))
+    @test endswith(sprint(show, E), "; centred = (; place = >=(6)))")
+    fit(E) = Wren.nuts(
+        StableRNG(2), to_wren(E, deaths; loglik = score), 2000, 1;
+        adtype = Wren.AutoForwardDiff(), progress = false
+    )
+    chain, reference = fit(E), fit(all_centred)
+    found = to_parameters(E, chain)
+    same = to_parameters(all_centred, reference)
+    @test keys(found) == keys(same)
+    name = Symbol("place.level")
+    @test all(
+        abs.(mean(found[name]) .- mean(same[name])) .< 0.25 .* std(same[name])
+    )
+    # The levels read back are those behind the fitted values.
+    rows = from_inference(effects(E, levels), chain; each = true)
+    @test ComposableFormulas.logit.(rows[7][1:3:27]) ≈
+        found[name][7]
+    θ = (; fixed, place = (; σ, level = level[1:4], z = z[5:9]))
+    @test DynamicPPL.logjoint(
+        to_turing(E, deaths; loglik = score), (; d = θ)
+    ) ≈ density(E, [fixed; σ; level[1:4]; z[5:9]]) rtol = 1.0e-10
+    @test_throws "centred in part" to_parameter_distribution(E, chain)
+
+    # With `σ` fixed, and one draw for each column.
+    held = make(; centred = (; place = [2, 9]), priors = (; place = (; σ)))
+    draws = [fixed; level[[2, 9]]; z[[1; 3:8]];;]
+    @test to_parameters(held, draws)[name][1] ≈ level
+
+    @test_throws "names `12`, which is not a value of `place`" make(;
+        centred = (; place = [1, 12])
+    )
+    @test_throws "says which of its values" make(; centred = (; place = 50))
+    @test_throws "only one group" make(;
+        centred = (; place = [1], age = [:child])
+    )
+end

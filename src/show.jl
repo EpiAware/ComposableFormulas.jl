@@ -5,7 +5,7 @@ function Base.show(io::IO, E::Effects)
     print(io, "effects(@formula(", _text(formula), "), $rows $unit")
     options = String[]
     by === nothing || push!(options, "by = $by")
-    centred === nothing || push!(options, "centred = :$centred")
+    centred === nothing || push!(options, "centred = $(_centred_text(centred))")
     isempty(separate) || push!(options, "separate = " * _text(separate))
     isempty(options) || print(io, "; ", join(options, ", "))
     return print(io, ")")
@@ -15,6 +15,12 @@ _text(t::NamedTuple) =
     "(; " * join(("$k = $(_inside(v))" for (k, v) in pairs(t)), ", ") * ")"
 _text(name::Symbol) = repr(name)
 _text(names::Tuple{Symbol, Vararg{Symbol}}) = repr(names)
+_centred_text(group) = repr(group)
+_centred_text(centred::NamedTuple{K}) where {K} =
+    "(; $(only(K)) = $(_rule_text(only(centred))))"
+_rule_text(names) = repr(names)
+_rule_text(rule::Function) = "n -> …"
+_rule_text(rule::Base.Fix2) = "$(rule.f)($(rule.x))"
 _text(f::FormulaTerm) = string(_text(f.lhs), " ~ ", _text(f.rhs))
 _text(rhs::Tuple) = join(map(_text, rhs), " + ")
 _text(t::Term) = string(t.sym)
