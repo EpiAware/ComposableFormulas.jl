@@ -7,8 +7,10 @@ struct Fixed
     numeric::Vector{Symbol}
     "Whether the levels of a centred group hold the intercept."
     centred::Bool
+    "For `qr`, a `Rotation` of the covariates."
+    rotation::Any
 end
-Fixed(term, levels, numeric) = Fixed(term, levels, numeric, false)
+Fixed(term, levels, numeric) = Fixed(term, levels, numeric, false, nothing)
 
 # The columns of a few numbers form a matrix `X`. A term with many groups would
 # fill it with zeros, so it keeps the column that each row is in.
@@ -246,30 +248,51 @@ end
 
 _read(p::Shape{1}, held::Mixed, x, i) = x[(i - 1) .+ held.at], i + only(p.size)
 
-# `held`, with the levels of a group that is centred in part.
-_hold_mixed(held, terms) = NamedTuple{keys(held)}(
-    map((h, t) -> _mix(h, t), values(held), values(terms))
+# `held`, with what a fit works on for the parts where that is not the
+# parameters: the covariates of `qr`, and a group that is centred in part.
+_hold_changed(held, terms) = NamedTuple{keys(held)}(
+    map((h, t) -> _change(h, t), values(held), values(terms))
 )
-_mix(held, term) = held
-_mix(held, term::Centred) = held.level === nothing && !all(term.which) ?
+_change(held, term) = held
+_change(held, term::Fixed) = term.rotation === nothing ? held :
+    Rotated(term.rotation, length(labels(term)))
+_change(held, term::Centred) = held.level === nothing && !all(term.which) ?
     merge(held, (; level = Mixed(term.which))) : held
 
-# The levels themselves, from what a fit works on.
-_to_levels(E, θ) = NamedTuple{keys(θ)}(_settle(values(E.held), values(θ), θ))
-_settle(::Tuple{}, ::Tuple{}, θ) = ()
-_settle(held::Tuple, each::Tuple, θ) = (
-    _levels(first(held), first(each), θ),
-    _settle(Base.tail(held), Base.tail(each), θ)...,
+# The parameters, from what a fit works on.
+function _to_parameters(E, θ)
+    haskey(θ, :fixed) || return θ
+    fixed = _turn(E.held.fixed, θ.fixed)
+    # How far the intercept is from the one at the average covariates.
+    shift = _shift(E.held.fixed, fixed, θ.fixed)
+    each = _settle(
+        values(E.parts), values(E.held), values(θ), first(fixed), shift
+    )
+    return merge(NamedTuple{keys(θ)}(each), (; fixed))
+end
+_shift(held, fixed, x) = nothing
+_shift(::Rotated, fixed, x) = first(fixed) - first(x)
+
+_settle(::Tuple{}, ::Tuple{}, ::Tuple{}, intercept, shift) = ()
+_settle(parts::Tuple, held::Tuple, each::Tuple, intercept, shift) = (
+    _levels(first(parts), first(held), first(each), intercept, shift),
+    _settle(
+        Base.tail(parts), Base.tail(held), Base.tail(each), intercept, shift
+    )...,
 )
-_levels(held, part, θ) = part
-function _levels(held::NamedTuple{(:σ, :level), <:Tuple{Any, Mixed}}, part, θ)
-    (; centred, other) = held.level
+_levels(part, held, θ, intercept, shift) = θ
+_levels(::CentredNumbers, held, θ, intercept, shift) =
+    (; θ.σ, level = _level_of(held.level, θ, intercept, shift))
+_level_of(held, θ, intercept, shift) = θ.level
+_level_of(::Nothing, θ, intercept, shift) = _shifted(θ.level, shift)
+function _level_of(held::Mixed, θ, intercept, shift)
     # Each product has one constant array, as Enzyme needs runtime activity
     # for one in a longer broadcast.
-    from_z = first(θ.fixed) .+ part.σ .* part.level
-    level = (part.level .* centred) .+ (from_z .* other)
-    return (; part.σ, level)
+    centred = _shifted(θ.level, shift) .* held.centred
+    return centred .+ ((intercept .+ θ.σ .* θ.level) .* held.other)
 end
+_shifted(level, ::Nothing) = level
+_shifted(level, shift) = level .+ shift
 
 _is_centred(E) = _any_centred(values(E.parts))
 _any_centred(::Tuple{}) = false

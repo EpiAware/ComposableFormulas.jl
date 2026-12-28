@@ -269,3 +269,147 @@ end
         centred = (; place = [1], age = [:child])
     )
 end
+
+@testitem "uncorrelated covariates are the same model" setup = [Fitting] begin
+    using ComposableFormulas: ComposableFormulas
+    using DistributionsInference: DistributionsInference, estimated_rows,
+        to_parameter_distribution
+    using LinearAlgebra: Diagonal, I, logabsdet
+    using StableRNGs: StableRNG
+    using Statistics: cor, mean, std
+    using Turing: DynamicPPL
+    using Wren: Wren
+
+    # Two temperatures that are nearly the same, both far from 0.
+    rng = StableRNG(1)
+    warm = 20 .+ 3 .* randn(rng, 60)
+    table = [
+        (;
+            inside = warm[i], outside = warm[i] + 0.3 * randn(rng),
+            age = (:child, :adult)[mod1(i, 2)], place = mod1(i, 5),
+        ) for i in 1:60
+    ]
+    formula = @formula(
+        y ~ 1 + inside + age + outside + inside & outside + (1 | place)
+    )
+    prior = (; fixed = Normal(0, 2))
+    make(; keywords...) = effects(formula, table; priors = prior, keywords...)
+    score(m, y) = sum(logpdf.(Normal.(m, 1), y))
+    truth = (
+        fixed = [1.0, 0.3, 0.5, -0.2, 0.0],
+        place = (σ = 0.6, z = [0.2, -1.0, 0.5, 0.1, 0.8]),
+    )
+    y = make()(truth) .+ randn(rng, 60)
+    problem(E) = to_logdensity(E, y; loglik = score)
+    rows(x, E) = DistributionsInference.reconstruct_rows(E, x)
+    together(θ) = reduce(vcat, [vec(collect(only(v))) for v in values(θ)])
+
+    for centred in (nothing, :place, (; place = [2, 4]))
+        E, plain = make(; centred, qr = true), make(; centred)
+        # Two sets of numbers differ by as much as those of the plain form.
+        n = 5 + 1 + 5
+        x = [0.1 .* randn(rng, 5); 0.7; 0.1 .* randn(rng, 5)]
+        θ = to_parameters(E, reshape(x, n, 1))
+        spread(x) = together(to_parameters(E, reshape(x, n, 1)))
+        slopes = reduce(
+            hcat, (
+                (spread(x .+ d) .- spread(x .- d)) ./ 2.0e-4
+                    for d in eachcol(1.0e-4 * Diagonal(ones(n)))
+            )
+        )
+        level = get(θ, Symbol("place.level"), nothing)
+        reference = level === nothing ? plain : make(; centred = :place)
+        @test logdensity(problem(E), x) ≈
+            logdensity(problem(reference), spread(x)) +
+            first(logabsdet(slopes)) rtol = 1.0e-7
+        @test only(θ.fixed) != x[1:5]
+        # The covariates that a fit works on have no correlation.
+        columns = map((2, 4, 5)) do j
+            rows([[i == j for i in 1:5]; 1.0e-9; zeros(5)], E)
+        end
+        @test all(
+            abs(cor(columns[i], columns[j])) < 1.0e-6
+                for i in 1:3 for j in 1:3 if i != j
+        )
+        @test all(c -> abs(mean(c)) < 1.0e-6, columns)
+        @test all(c -> isapprox(std(c), 1; atol = 0.02), columns)
+        # Calls, names and priors are those of the plain form.
+        @test coefnames(E) == coefnames(plain)
+        @test priors(E) == priors(plain)
+    end
+
+    E = make(; qr = true)
+    @test (@inferred E(truth)) == make()(truth)
+    @test endswith(sprint(show, E), "; qr = true)")
+    @test first(estimated_rows(E)).name == :fixed_rotated
+
+    # Rows with other averages use what the fit worked on, and not their own.
+    new = [
+        (; inside = 5.0 + i, outside = 40.0, age = :adult, place = 3)
+            for i in 1:4
+    ]
+    x = [0.3, -0.2, 0.1, 0.4, 0.2, 0.7, 0.1, 0.2, 0.3, 0.4, 0.5]
+    there = effects(E, new)
+    β = only(to_parameters(E, reshape(x, :, 1)).fixed)
+    expected = [
+        β[1] + β[2] * t.inside + β[3] + β[4] * t.outside +
+            β[5] * t.inside * t.outside + 0.7 * 0.3 for t in new
+    ]
+    @test rows(x, there) ≈ expected
+    @test rows(x, effects(E, new[2])) ≈ expected[2]
+    @test endswith(sprint(show, there), "; qr = true)")
+
+    # A fit agrees with the plain one, and with a group centred too.
+    fit(E) = Wren.nuts(
+        StableRNG(3), to_wren(E, y; loglik = score), 2000, 1;
+        adtype = Wren.AutoForwardDiff(), progress = false
+    )
+    small = @formula(y ~ 1 + inside + age + outside + (1 | place))
+    build(; keywords...) = effects(small, table; priors = prior, keywords...)
+    reference = to_parameters(build(), fit(build())).fixed
+    for E in (build(; qr = true), build(; qr = true, centred = :place))
+        found = to_parameters(E, fit(E)).fixed
+        @test all(abs.(mean(found) .- mean(reference)) .< 0.3 .* std(reference))
+        @test all(0.8 .< std(found) ./ std(reference) .< 1.25)
+    end
+    θ = (; fixed_rotated = x[1:5], place = (σ = x[6], z = x[7:11]))
+    @test DynamicPPL.logjoint(
+        to_turing(E, y; loglik = score), (; d = θ)
+    ) ≈ logdensity(problem(E), x)
+    @test_throws "does not support `qr`" to_parameter_distribution(E, fit(E))
+
+    # A joint prior is as right as one for each coefficient.
+    joint = make(; qr = true, priors = (; fixed = MvNormal(zeros(5), 4 * I(5))))
+    @test logdensity(problem(joint), x) ≈ logdensity(problem(E), x)
+end
+
+@testitem "errors for uncorrelated covariates" setup = [Fitting] begin
+    using LinearAlgebra: I
+
+    table = [
+        (; a = i, b = i^2, c = 2i, d = 1.0, place)
+            for i in 1:6 for place in 1:2
+    ]
+    make(f; keywords...) = effects(f, table; qr = true, keywords...)
+    f = @formula(y ~ 1 + a + b)
+    @test_throws "formula has 1" make(@formula(y ~ 1 + a + (1 | place)))
+    @test_throws "formula has 0" make(@formula(y ~ 1 + (1 | place)))
+    @test_throws "`c` follows from" make(@formula(y ~ 1 + a + b + c))
+    @test_throws "`d` follows from" make(@formula(y ~ 1 + a + d))
+    @test_throws "`b` follows from" effects(f, table[[1, 3]]; qr = true)
+    @test_throws "`true` or `false`" effects(f, table; qr = :yes)
+    @test_throws "Leave out `qr`" make(f; priors = (; fixed = [1.0, 2.0, 3.0]))
+    # Without an intercept a column can be constant.
+    @test make(@formula(y ~ 0 + a + d))((; fixed = [1.0, 2.0])) ==
+        [t.a + 2.0 for t in table]
+
+    limited = [Normal(), truncated(Normal(); lower = 0), Normal()]
+    for (prior, message) in (
+            limited => "the one for `a` has some",
+            Exponential(1) => "the one for `(Intercept)` has some",
+            MvLogNormal(zeros(3), 1.0 * I(3)) => "the one has some",
+        )
+        E = make(f; priors = (; fixed = prior))
+        @test_throws message to_logdensity(E, zeros(12); loglik = score)
+    end
+end
