@@ -2,7 +2,7 @@
 
 # The priors of the coefficients in their order, from those given by name.
 # `nothing` stands for the default.
-function _in_order(priors, terms)
+function _in_order(priors, terms::NamedTuple)
     priors isa NamedTuple && haskey(priors, :fixed) && haskey(terms, :fixed) ||
         return priors
     given = priors.fixed isa Pair ? [priors.fixed] : priors.fixed
@@ -17,7 +17,7 @@ function _in_order(priors, terms)
     each = Any[nothing for _ in names]
     seen = Int[]
     for (name, prior) in given
-        i = findfirst(==(string(name)), names)
+        i = findfirst(isequal(string(name)), names)
         i === nothing && throw(
             ArgumentError(
                 "there is a prior for the coefficient `$name`, and the " *
@@ -36,8 +36,8 @@ end
 # Which coefficients a fit estimates, if it holds some at numbers.
 function _is_free(priors, n)
     given = priors isa NamedTuple ? get(priors, :fixed, nothing) : nothing
-    given isa AbstractVector && length(given) == n || return trues(n)
-    return map(g -> !(g isa Real), given)
+    given isa AbstractVector && length(given) == n || return fill(true, n)
+    return Bool[!(g isa Real) for g in given]
 end
 
 # This stands in `held` for `fixed` when only some coefficients are held.
@@ -49,9 +49,12 @@ struct PartlyHeld{R}
     "How `qr` turns those that are estimated, or `nothing`."
     turned::R
 end
-function PartlyHeld(is_free, given, turned)
-    at = [f ? 1 + i : 1 for (f, i) in zip(is_free, cumsum(is_free))]
-    value = [f ? 0.0 : Float64(g) for (f, g) in zip(is_free, given)]
+function PartlyHeld(is_free::Vector{Bool}, given, turned)
+    at = [f * i + 1 for (f, i) in zip(is_free, cumsum(is_free))]
+    value = zeros(length(is_free))
+    for i in eachindex(value)
+        is_free[i] || (value[i] = given[i])
+    end
     return PartlyHeld(at, value, turned)
 end
 
