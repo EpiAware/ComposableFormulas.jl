@@ -64,6 +64,7 @@ chain = Wren.nuts(
 );
 
 # `to_turing` gives the same model for Turing, and `to_logdensity` a log density for any other sampler.
+# For a formula without groups or series, `to_logdensity` with `priors = false` is the likelihood alone, for a maximum likelihood fit.
 #
 # With many records in each place, `centred = :place` in `effects` makes the fit much faster.
 # With 20 places and 50 records in each it was about 50 times as fast in our test.

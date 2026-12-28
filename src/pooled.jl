@@ -17,6 +17,13 @@ function row_effects(p::PooledNumbers{<:Any, K}, θ) where {K}
     each = map((f, x) -> f(x), values(p.formulas), values(NamedTuple{K}(θ)))
     return row_effects(p.numbers, merge(θ, NamedTuple{K}(each)))
 end
+_drawn(p::Pooled) = [
+    _drawn(p.part);
+    [
+        (k, path...) for (k, f) in pairs(p.formulas)
+            for path in _drawn_in(f.info.terms)
+    ]
+]
 labels(p::Pooled) = merge(_own_labels(p.part), map(coefnames, p.formulas))
 _own_labels(part) = (;)
 _own_labels(p::Groups) = (; z = p.levels)

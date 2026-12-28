@@ -193,6 +193,21 @@ parameters(p::Centred) = (
     σ = Parameter(; lower = 0),
     level = Parameter(length(p.groups.levels); prior = AroundIntercept()),
 )
+
+# The names of the parameters whose prior is part of the model, as it says how
+# they vary: those of each group, and of each step of a series. For a term of
+# another package they are the arrays that can take any value, or that have a
+# prior of their own.
+_drawn(p) = [
+    (k,) for (k, x) in pairs(parameters(p)) if x isa Parameter && _is_drawn(x)
+]
+_is_drawn(p::Parameter) = !isempty(p.size) &&
+    (p.prior !== nothing || (p.lower, p.upper) == (-Inf, Inf))
+_drawn(::Fixed) = Tuple{Vararg{Symbol}}[]
+_drawn_in(terms) = [
+    (name, path...) for (name, term) in pairs(terms) for path in _drawn(term)
+]
+
 # In place of a prior for `level`, as it depends on two other parameters.
 struct AroundIntercept end
 

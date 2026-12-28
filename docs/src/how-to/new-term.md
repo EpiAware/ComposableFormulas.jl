@@ -63,6 +63,9 @@ ComposableFormulas.priors(R).trend.σ
 This is half of a normal distribution, as `σ` cannot go below 0.
 Give `Parameter` a `prior` where the range does not lead to a good one.
 
+An array that can take any value, such as `z`, is taken as drawn from its prior.
+A fit without priors refuses a formula with one, as the data alone cannot say what the steps are.
+
 ## What `at_rows` returns
 
 Hold numbers in arrays, and not as single `Float64` fields.

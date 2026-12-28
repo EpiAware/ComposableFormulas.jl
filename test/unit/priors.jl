@@ -517,3 +517,92 @@ end
         build(["a" => 0, "b" => limited]; qr = true), y; loglik = score
     )
 end
+
+@testitem "a regression has a maximum likelihood fit" setup = [Fitting] begin
+    using DistributionsInference: estimated_rows, model_priors
+    using ForwardDiff: ForwardDiff
+    using StableRNGs: StableRNG
+
+    rng = StableRNG(1)
+    table = [
+        (; a = 5 + randn(rng), b = randn(rng), age = (:x, :y)[mod1(i, 2)])
+            for i in 1:40
+    ]
+    X = reduce(vcat, [1 t.a (t.age == :y) t.b] for t in table)
+    y = X * [1.0, 0.5, -2.0, 0.3] .+ randn(rng, 40)
+    normal(m, y) = sum(logpdf.(Normal.(m, 1), y))
+    f = @formula(mu ~ 1 + a + age + b)
+    # The likelihood is quadratic, so one step from anywhere is the best fit.
+    function best(E, y, loglik; steps = 1)
+        prob = to_logdensity(E, y; loglik, priors = false)
+        x = zeros(sum(length(r.value) for r in estimated_rows(E)))
+        g(x) = logdensity(prob, x)
+        for _ in 1:steps
+            x -= ForwardDiff.hessian(g, x) \ ForwardDiff.gradient(g, x)
+        end
+        return only(to_parameters(E, reshape(x, :, 1)).fixed)
+    end
+    E = effects(f, table)
+    @test model_priors(E) == Symbol[]
+    @test best(E, y, normal) ≈ X \ y
+    # The priors have no part in it, whichever way the fit works.
+    strong = (; fixed = Normal(3, 0.1))
+    @test best(effects(f, table; priors = strong), y, normal) ≈ X \ y
+    @test best(effects(f, table; qr = true), y, normal) ≈ X \ y
+    held = effects(f, table; priors = (; fixed = ["a" => 0.4]))
+    @test best(held, y, normal)[[1, 3, 4]] ≈
+        X[:, [1, 3, 4]] \ (y .- 0.4 .* X[:, 2])
+    limited = (; fixed = truncated(Normal(); lower = 0))
+    @test best(effects(f, table; priors = limited), y, normal) ≈ X \ y
+
+    # With a rate for each age, the best one is the average count.
+    counts = rand.(rng, Poisson.([t.age == :x ? 3 : 8 for t in table]))
+    poisson(r, y) = sum(logpdf.(Poisson.(r), y))
+    rates = effects(@formula(log(r) ~ 0 + age), table)
+    average = [
+        sum(counts[i] for i in 1:40 if table[i].age == age) / 20
+            for age in (:x, :y)
+    ]
+    @test exp.(best(rates, counts, poisson; steps = 30)) ≈ average
+end
+
+@testitem "groups need their priors" setup = [Fitting, OwnWalks] begin
+    using DistributionsInference: model_priors
+
+    y = zeros(9)
+    normal(m, y) = sum(logpdf.(Normal.(m, 1), y))
+    needs(formula, names; keywords...) = begin
+        E = effects(formula, table; levels, keywords...)
+        @test model_priors(E) == Symbol.(names)
+        isempty(names) && return
+        @test_throws ["part of the model", last(names)] to_logdensity(
+            E, y; loglik = normal, priors = false
+        )
+    end
+    f = @formula(mu ~ 1 + size + day + (1 | place))
+    needs(f, ["place.z"])
+    needs(f, ["place.level"]; centred = :place)
+    needs(f, ["place.level", "place.z"]; centred = (; place = [:n]))
+    needs(f, ["place.z"]; qr = true)
+    needs(f, ["place.level_rotated"]; qr = true, centred = :place)
+    needs(
+        f, ["place.level_rotated", "place.z"];
+        qr = true, centred = (; place = [:n])
+    )
+    # The effects of the places can be held, and then `σ` has a best value.
+    needs(f, []; priors = (; place = (; z = [0.1, 0.2, 0.3, 0.4])))
+    needs(f, ["place.z"]; priors = (; place = (; σ = 0.3)))
+    needs(
+        @formula(mu ~ (day | place) + (1 | region)), ["day_place.z", "region.z"]
+    )
+
+    # A series, with a formula for its `σ`.
+    walks = @formula(mu ~ 1 + (walk(day) | place))
+    needs(walks, ["walk_place.z"])
+    pooled = @formula(log(σ) ~ 1 + region + (1 | place))
+    needs(
+        walks, ["walk_place.σ.place.z", "walk_place.z"];
+        separate = (; walk_place = (; σ = pooled))
+    )
+    needs(@formula(mu ~ 1 + bend(size)), [])
+end
