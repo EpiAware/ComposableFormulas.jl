@@ -195,12 +195,14 @@ parameters(p::Centred) = (
 )
 
 # The names of the parameters whose prior is part of the model, as it says how
-# they vary: those of each group, and of each step of a series. For a term of
-# another package they are the arrays that can take any value, or that have a
-# prior of their own.
-_drawn(p) = [
-    (k,) for (k, x) in pairs(parameters(p)) if x isa Parameter && _is_drawn(x)
-]
+# they vary: those of each group, and of each step of a series. A term of
+# another package has them in `z`, or else in the arrays that can take any
+# value or have a prior of their own.
+function _drawn(p)
+    ps = parameters(p)
+    haskey(ps, :z) && return [(:z,)]
+    return [(k,) for (k, x) in pairs(ps) if x isa Parameter && _is_drawn(x)]
+end
 _is_drawn(p::Parameter) = !isempty(p.size) &&
     (p.prior !== nothing || (p.lower, p.upper) == (-Inf, Inf))
 _drawn(::Fixed) = Tuple{Vararg{Symbol}}[]
