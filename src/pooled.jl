@@ -11,7 +11,7 @@ struct PooledNumbers{P, K, F <: Tuple}
 end
 
 parameters(p::Pooled) =
-    merge(parameters(p.part), map(f -> f.parameters, p.formulas))
+    merge(parameters(p.part), map(f -> f.info.parameters, p.formulas))
 at_rows(p::Pooled, data) = PooledNumbers(at_rows(p.part, data), p.formulas)
 function row_effects(p::PooledNumbers{<:Any, K}, θ) where {K}
     each = map((f, x) -> f(x), values(p.formulas), values(NamedTuple{K}(θ)))

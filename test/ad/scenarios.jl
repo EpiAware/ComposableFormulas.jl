@@ -114,6 +114,59 @@ end
     end
 end
 
+# Wren copies the arguments of a model for each gradient. Enzyme can copy an
+# object of arrays, and not one that holds single `Float64`s as well. The copy
+# needs runtime activity, which Wren sets.
+@testitem "Effects can be copied inside a gradient" tags =
+    [:ad, :enzyme, :enzyme_reverse] begin
+    using ADFixtures: AutoEnzyme, BY_WEEK, MANY, PAIRS, SIZED, TABLE, walk
+    using ComposableFormulas: effects, offset
+    using DifferentiationInterface: gradient
+    using Enzyme: Enzyme
+    using ForwardDiff
+    using StatsModels: @formula
+
+    f = @formula(log(R) ~ 1 + age + (1 | place))
+    group(x) = (fixed = x[1:2], place = (σ = x[3], z = x[4:6]))
+    centred(x) = (fixed = x[1:2], place = (σ = x[3], level = x[4:6]))
+    walks(x) = (
+        fixed = x[1:1], walk_place = (
+            σ = (fixed = x[2:2], place = (σ = x[3], z = x[4:6])),
+            z = reshape(x[7:18], 3, 4),
+        ),
+    )
+    cases = (
+        (effects(f, TABLE), group, 6),
+        (effects(f, TABLE; centred = :place), centred, 6),
+        (effects(f, TABLE; priors = (; place = (; σ = 0.3))), group, 6),
+        (
+            effects(
+                @formula(
+                    log(R) ~ 1 + age + (1 | place) + offset(log(1 + week))
+                ), TABLE
+            ), group, 6,
+        ),
+        (
+            effects(
+                @formula(log(R) ~ 1 + (walk(week) | place)), SIZED;
+                separate = (;
+                    walk_place = (; σ = @formula(log(σ) ~ 1 + (1 | place))),
+                )
+            ), walks, 18,
+        ),
+        (BY_WEEK, x -> (; fixed = x), 3), (MANY, x -> (; fixed = x), 40),
+    )
+    backend = AutoEnzyme(;
+        mode = Enzyme.set_runtime_activity(Enzyme.Reverse),
+        function_annotation = Enzyme.Const
+    )
+    for (E, θ, n) in cases
+        copied(x) = sum(abs2, deepcopy(E)(θ(x)))
+        x = [0.1 + 0.05 * i / n for i in 1:n]
+        @test gradient(copied, backend, x) ≈ ForwardDiff.gradient(copied, x)
+    end
+end
+
 # Everything in the scripts is an untyped global of a fresh process, as when a
 # user runs a file.
 @testmodule FreshProcess begin

@@ -63,6 +63,11 @@ ComposableFormulas.priors(R).trend.σ
 This is half of a normal distribution, as `σ` cannot go below 0.
 Give `Parameter` a `prior` where the range does not lead to a good one.
 
+## What `at_rows` returns
+
+Hold numbers in arrays, and not as single `Float64` fields.
+Enzyme cannot copy an object that has both, and Wren copies the arguments of a model.
+
 ## Groups
 
 `(trend(day) | place)` calls `read_term` with a last argument, `:place`, and names the parameters `trend_place`.

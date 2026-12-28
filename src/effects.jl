@@ -3,6 +3,7 @@ struct Info
     formula::FormulaTerm
     rows::Int
     terms::NamedTuple
+    parameters::NamedTuple
     priors::NamedTuple
     by::Any
     centred::Union{Nothing, Symbol}
@@ -54,7 +55,7 @@ struct Effects{
     offset::O
     "The inverse of the link on the left side."
     inverse::F
-    "The size and range of each parameter."
+    "The size of each parameter."
     parameters::Q
     "The parameters a fit holds fixed, with `nothing` for the others."
     held::H
@@ -75,8 +76,11 @@ function _effects(
     _check_priors(priors, ps)
     return Effects(
         map(t -> at_rows(t, data), terms), _offsets(formula, data), inverse,
-        ps, _held(ps, priors), arrangement,
-        Info(formula, length(first(data)), terms, priors, by, centred, separate)
+        map(_shape, ps), _held(ps, priors), arrangement,
+        Info(
+            formula, length(first(data)), terms, ps, priors, by, centred,
+            separate
+        )
     )
 end
 
