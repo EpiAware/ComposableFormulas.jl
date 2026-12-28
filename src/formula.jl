@@ -71,6 +71,15 @@ vector.
   The model is the same, and a fit is much faster if each place has many
   records.
   With few records it can be slower.
+  To centre some places and not others, give their names, as in
+  `centred = (; place = ["north", "south"])`, or a condition on the number of
+  rows of a place in the table, as in `centred = (; place = >=(50))` for 50 or
+  more.
+  A row that counts many records is still one row.
+  This helps if a few places have many records and most have almost none.
+  The parameters are `place = (σ, level)` whichever places are centred.
+  Only the names in the chain itself differ, with `place.level` for the places
+  that are and `place.z` for the others.
 - `separate`: parameters that differ between groups, for a model of another
   package that supports it.
   With `(trend(week) | place)`, `separate = (; trend_place = :σ)` gives each
@@ -166,7 +175,7 @@ function effects(
             if _is_group(t)
     )
     terms = _pool(NamedTuple(parts), apart, groups, table, levels)
-    terms = _centre(terms, centred)
+    terms = _centre(terms, centred, data)
     return _effects(
         terms, inverse, formula, table, priors, by, centred, separate
     )
@@ -220,8 +229,12 @@ _throw_inseparable(name) = throw(
 )
 
 # The parts with one group centred on the intercept.
-_centre(parts, ::Nothing) = parts
-function _centre(parts, group::Symbol)
+_centre(parts, ::Nothing, data) = parts
+_centre(parts, group::Symbol, data) = _centre(parts, group, data, nothing)
+_centre(parts, centred::NamedTuple{K}, data) where {K} = length(K) == 1 ?
+    _centre(parts, only(K), data, only(centred)) : _throw_centred()
+_centre(parts, centred, data) = _throw_centred()
+function _centre(parts, group, data, rule)
     part = get(parts, group, nothing)
     part isa Pooled && throw(
         ArgumentError("`$group` cannot be in both `centred` and `separate`")
@@ -240,18 +253,39 @@ function _centre(parts, group::Symbol)
                 "`1 + (1 | $group)`"
         )
     )
+    which = _which(rule, part.levels, data[group], group)
     (; term, levels, numeric) = fixed
     return merge(
         parts, (; fixed = Fixed(term, levels, numeric, true)),
-        NamedTuple{(group,)}((Centred(part),))
+        NamedTuple{(group,)}((Centred(part, which),))
     )
 end
-_centre(parts, centred) = throw(
+_throw_centred() = throw(
     ArgumentError(
-        "`centred` is the name of one group, as in `centred = :place`. " *
+        "`centred` is the name of one group, as in `centred = :place`, or " *
+            "says which of its values to centre, as in " *
+            "`(; place = [\"north\"])` or `(; place = >=(50))`. " *
             "The formula has one intercept, so only one group can have it"
     )
 )
+
+# Which levels to centre: all of them, those in a list, or those whose number
+# of rows in the table meets a condition.
+_which(::Nothing, levels, x, group) = fill(true, length(levels))
+const _Names = Union{AbstractVector, Tuple, AbstractSet}
+function _which(names::_Names, levels, x, group)
+    i = findfirst(!in(levels), collect(names))
+    i === nothing || throw(
+        ArgumentError(
+            "`centred` names `$(collect(names)[i])`, which is not a value of " *
+                "`$group`. It has " * _list(levels)
+        )
+    )
+    return Bool[level in names for level in levels]
+end
+_which(rule::Function, levels, x, group) =
+    Bool[rule(count(isequal(level), x)) for level in levels]
+_which(rule, levels, x, group) = _throw_centred()
 
 # The left side: a name, or an invertible function of one.
 _inverse_link(::Term) = identity

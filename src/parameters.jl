@@ -85,7 +85,8 @@ _number(x) = nothing
 
 # The parameters from one vector that holds those that are estimated, in the
 # order of the formula.
-_unflatten(E, x) = first(_read(E.parameters, E.held, x, firstindex(x)))
+_unflatten(E, x) =
+    _to_levels(E, first(_read(E.parameters, E.held, x, firstindex(x))))
 
 function _read(ps::NamedTuple{K}, held::NamedTuple{K}, x, i) where {K}
     θ, j = _take(values(ps), values(held), x, i)

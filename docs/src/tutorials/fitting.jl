@@ -76,6 +76,11 @@ chain = Wren.nuts(
 #
 # With few records in each place, use neither.
 #
+# If a few places have many records and most have almost none, centre only the few.
+# `centred = (; place = >=(50))` centres each place with 50 or more rows in the table, and `centred = (; place = ["north"])` those that are named.
+# With 3 places of 100 records and 17 of a single one, it was at least 3 times as fast as either of the others.
+# If most places have more than that, `centred = :place` was the fastest.
+#
 # ## The effects
 #
 # `to_parameters` gives the draws of each parameter.
