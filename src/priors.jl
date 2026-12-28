@@ -53,19 +53,23 @@ function _check_priors(priors, ps)
             "`priors` is a named tuple, as in `(; fixed = Normal(0, 0.5))`"
         )
     )
-    for (name, given) in pairs(priors)
-        haskey(ps, name) || _throw_prior(name, keys(ps))
-        inside = ps[name]
+    return _check_names(priors, ps, "")
+end
+function _check_names(priors, ps, path)
+    known = map(k -> "$path$k", keys(ps))
+    for (key, given) in pairs(priors)
+        name = "$path$key"
+        haskey(ps, key) || _throw_prior(name, known)
+        inside = ps[key]
         inside isa NamedTuple || continue
-        known = map(k -> "$name.$k", keys(inside))
         given isa NamedTuple || throw(
             ArgumentError(
                 "the priors for `$name` are a named tuple, as in " *
-                    "`$name = (; σ = Exponential(0.2))`. It has " * _list(known)
+                    "`$key = (; $(first(keys(inside))) = Exponential(0.2))`. " *
+                    "It has " * _list(map(k -> "$name.$k", keys(inside)))
             )
         )
-        i = findfirst(!in(keys(inside)), keys(given))
-        i === nothing || _throw_prior("$name.$(keys(given)[i])", known)
+        _check_names(given, inside, "$name.")
     end
     return nothing
 end

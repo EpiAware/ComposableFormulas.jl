@@ -6,11 +6,15 @@ function Base.show(io::IO, E::Effects)
     options = String[]
     by === nothing || push!(options, "by = $by")
     centred === nothing || push!(options, "centred = :$centred")
-    isempty(separate) || push!(options, "separate = $separate")
+    isempty(separate) || push!(options, "separate = " * _text(separate))
     isempty(options) || print(io, "; ", join(options, ", "))
     return print(io, ")")
 end
 
+_text(t::NamedTuple) =
+    "(; " * join(("$k = $(_inside(v))" for (k, v) in pairs(t)), ", ") * ")"
+_text(name::Symbol) = repr(name)
+_text(names::Tuple{Symbol, Vararg{Symbol}}) = repr(names)
 _text(f::FormulaTerm) = string(_text(f.lhs), " ~ ", _text(f.rhs))
 _text(rhs::Tuple) = join(map(_text, rhs), " + ")
 _text(t::Term) = string(t.sym)
@@ -22,3 +26,5 @@ _text(t::FunctionTerm) =
 _is_loose(e) = length(e.args) > 2 && Base.isbinaryoperator(first(e.args)) &&
     Base.operator_precedence(first(e.args)) <= Base.operator_precedence(:+)
 _text(t) = string(t)
+_inside(f::FormulaTerm) = "@formula(" * _text(f) * ")"
+_inside(x) = _text(x)

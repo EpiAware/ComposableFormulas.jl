@@ -75,6 +75,13 @@ vector.
   package that supports it.
   With `(trend(week) | place)`, `separate = (; trend_place = :σ)` gives each
   place its own `σ`, and a tuple of names does so for several parameters.
+  A formula in place of the name lets places inform each other, as in
+  `separate = (; trend_place = (; σ = @formula(log(σ) ~ 1 + (1 | place))))`.
+  It can have any term that a formula can, and reads one row for each place, so
+  its columns need one value for each place.
+  The parameters and priors of `σ` are then those of its formula.
+  For `(1 | place)` itself, `(; place = (; σ = @formula(log(σ) ~ 0 + region)))`
+  gives the places of each region a `σ`.
 
 # Examples
 
@@ -154,7 +161,12 @@ function effects(
     end
     isempty(parts) && throw(ArgumentError("the formula has no effects"))
     _check_separate(apart, first.(parts))
-    terms = _centre(NamedTuple(parts), centred)
+    groups = Dict(
+        first(part) => last(t.args).sym for (t, part) in zip(rhs, own)
+            if _is_group(t)
+    )
+    terms = _pool(NamedTuple(parts), apart, groups, table, levels)
+    terms = _centre(terms, centred)
     return _effects(
         terms, inverse, formula, table, priors, by, centred, separate
     )
@@ -167,16 +179,22 @@ function effects(E::Effects, table)
     )
 end
 
-# The parameters to give each group its own of, as a tuple for each term.
+# The parameters to give each group its own of, as a tuple for each term, or as
+# a named tuple with their formulas.
 _separate(separate::NamedTuple) = map(_names, separate)
 _separate(separate) = _throw_separate()
 _names(name::Symbol) = (name,)
 _names(names::Tuple{Symbol, Vararg{Symbol}}) = names
+_names(formulas::NamedTuple) =
+    !isempty(formulas) && all(f -> f isa FormulaTerm, formulas) ? formulas :
+    _throw_separate()
 _names(names) = _throw_separate()
 _throw_separate() = throw(
     ArgumentError(
         "`separate` has the name of a term and its parameters, as in " *
-            "`separate = (; trend_place = :σ)`, or `(:σ, :ρ)` for several"
+            "`separate = (; trend_place = :σ)`, or `(:σ, :ρ)` for several. " *
+            "For groups that inform each other write a formula, as in " *
+            "`(; σ = @formula(log(σ) ~ 1 + (1 | place)))`"
     )
 )
 function _check_separate(separate, names)
@@ -195,7 +213,9 @@ end
 _throw_inseparable(name) = throw(
     ArgumentError(
         "the term `$name` cannot have a parameter for each group. `separate` " *
-            "is for a model of another package, as in `(trend(week) | place)`"
+            "is for a model of another package, as in " *
+            "`(trend(week) | place)`, or for the `σ` of `(1 | place)` by " *
+            "another column, as in `(; σ = @formula(log(σ) ~ 0 + region))`"
     )
 )
 
@@ -203,6 +223,9 @@ _throw_inseparable(name) = throw(
 _centre(parts, ::Nothing) = parts
 function _centre(parts, group::Symbol)
     part = get(parts, group, nothing)
+    part isa Pooled && throw(
+        ArgumentError("`$group` cannot be in both `centred` and `separate`")
+    )
     part isa Groups && part.slope === nothing || throw(
         ArgumentError(
             "`centred = :$group` needs the term `(1 | $group)` in the " *
@@ -344,6 +367,8 @@ _group_term(t, columns, data, known, group, ::Tuple{}) =
     read_term(t.f, columns, data, known, group)
 _group_term(t, columns, data, known, group, separate) =
     read_term(t.f, columns, data, known, group; separate)
+_group_term(t, columns, data, known, group, separate::NamedTuple) =
+    _group_term(t, columns, data, known, group, keys(separate))
 _argument(t::Term) = t.sym
 _argument(t::ConstantTerm) = t.n
 _argument(t) = t
@@ -496,8 +521,29 @@ function _groups(t::FunctionTerm, data, known, separate)
         return term === nothing ? _throw_slope(group.sym, t) : term
     end
     name, x = _slope(slope, group.sym, t)
-    haskey(separate, name) && _throw_inseparable(name)
-    return name => Groups(x, group.sym, unique(known[group.sym]))
+    levels = unique(known[group.sym])
+    haskey(separate, name) || return name => Groups(x, group.sym, levels, false)
+    _check_spread(separate[name], name, group.sym)
+    return name => Groups(x, group.sym, levels, true)
+end
+
+# One effect for each place cannot tell a `σ` for each place, but it can tell
+# one for places that share a value of another column.
+_check_spread(separate, name, group) = _throw_inseparable(name)
+function _check_spread(formulas::NamedTuple{(:σ,)}, name, group)
+    rhs = formulas.σ.rhs
+    for t in (rhs isa Tuple ? rhs : (rhs,))
+        by = _is_group(t) ? last(t.args) : t
+        by isa Term && by.sym === group || continue
+        throw(
+            ArgumentError(
+                "the formula of `$name.σ` has an effect for each `$group`, " *
+                    "which has one value of `$name` each. Use a column that " *
+                    "several share, as in `log(σ) ~ 0 + region`"
+            )
+        )
+    end
+    return nothing
 end
 
 function _slope(slope::ConstantTerm, group, t)

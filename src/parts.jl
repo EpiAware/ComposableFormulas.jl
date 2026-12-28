@@ -30,6 +30,8 @@ struct Groups
     slope::Union{Nothing, Symbol}
     group::Symbol
     levels::Vector
+    "Whether each group has its own `σ`, which then has a formula."
+    separate::Bool
 end
 
 # Groups whose parameters are their own intercepts, `level`, drawn around the
@@ -180,7 +182,9 @@ labels(p::Centred) = labels(p.groups)
 
 parameters(p::Fixed) = Parameter(length(labels(p)))
 parameters(p::Groups) =
-    (σ = Parameter(; lower = 0), z = Parameter(length(p.levels)))
+    (σ = _spread(p), z = Parameter(length(p.levels)))
+_spread(p::Groups) = p.separate ? Parameter(length(p.levels); lower = 0) :
+    Parameter(; lower = 0)
 parameters(p::Centred) = (
     σ = Parameter(; lower = 0),
     level = Parameter(length(p.groups.levels); prior = AroundIntercept()),
@@ -210,7 +214,11 @@ _plus(x::Vector, padded, at, weight) =
 row_effects(p::CentredNumbers, θ) = θ.level[p.level]
 # Left as a broadcast, so that the sum of all terms runs as one loop.
 row_effects(p::GroupNumbers, θ) =
-    Base.broadcasted(*, θ.σ, _weighted(θ.z[p.level], p.weight))
+    Base.broadcasted(
+    *, _in_row(θ.σ, p.level), _weighted(θ.z[p.level], p.weight)
+)
+_in_row(σ, level) = σ
+_in_row(σ::AbstractVector, level) = σ[level]
 # Multiplied here and not in the broadcast, as Enzyme needs runtime activity
 # for a constant array stored beside the parameters.
 _weighted(z, ::Nothing) = z

@@ -1,0 +1,98 @@
+# A term in which some parameters differ between groups, each worked out by a
+# formula of its own with a row for each group. The term itself only sees the
+# numbers, one for each group, and the formulas are ordinary `Effects`.
+struct Pooled
+    part::Any
+    formulas::NamedTuple
+end
+struct PooledNumbers{P, K, F <: Tuple}
+    numbers::P
+    formulas::NamedTuple{K, F}
+end
+
+parameters(p::Pooled) =
+    merge(parameters(p.part), map(f -> f.parameters, p.formulas))
+at_rows(p::Pooled, data) = PooledNumbers(at_rows(p.part, data), p.formulas)
+function row_effects(p::PooledNumbers{<:Any, K}, θ) where {K}
+    each = map((f, x) -> f(x), values(p.formulas), values(NamedTuple{K}(θ)))
+    return row_effects(p.numbers, merge(θ, NamedTuple{K}(each)))
+end
+labels(p::Pooled) = merge(_own_labels(p.part), map(coefnames, p.formulas))
+_own_labels(part) = (;)
+_own_labels(p::Groups) = (; z = p.levels)
+
+# The parts, with those that `separate` has formulas for made `Pooled`.
+function _pool(parts, separate, groups, table, levels)
+    pooled = map(keys(parts)) do name
+        formulas = get(separate, name, ())
+        formulas isa NamedTuple || return parts[name]
+        return _pooled(parts[name], name, formulas, groups[name], table, levels)
+    end
+    return NamedTuple{keys(parts)}(pooled)
+end
+
+function _pooled(part, term, formulas, group, table, levels)
+    ps = parameters(part)
+    each = map(keys(formulas)) do name
+        path, formula = "$term.$name", formulas[name]
+        rows = _group_rows(formula, group, path, table, levels)
+        p = ps[name]
+        n = length(rows[group])
+        p isa Parameter{1} && p.size == (n,) || throw(
+            ArgumentError(
+                "`$path` is not one number for each `$group`, so it cannot " *
+                    "have a formula"
+            )
+        )
+        E = effects(formula, rows)
+        _check_link(E, p, path)
+        return E
+    end
+    return Pooled(part, NamedTuple{keys(formulas)}(each))
+end
+
+# A table with one row for each group, in the order of the groups.
+function _group_rows(formula, group, path, table, levels)
+    columns(t) = Tables.columntable(_is_row(t) ? [t] : t)
+    in_levels = haskey(columns(levels), group)
+    source = columns(in_levels ? levels : table)
+    names = Tuple(union([group], _column_names(formula.rhs)))
+    i = findfirst(!in(keys(source)), names)
+    i === nothing || throw(
+        ArgumentError(
+            "the formula of `$path` reads `$(names[i])`, and " *
+                (in_levels && levels !== table ? "`levels`" : "the table") *
+                " has no such column"
+        )
+    )
+    data = NamedTuple{names}(map(k -> _column(source[k], k), names))
+    level = _level(unique(data[group]), data[group], group)
+    first_row = [findfirst(==(i), level) for i in 1:maximum(level; init = 0)]
+    for (name, x) in pairs(data), i in eachindex(level)
+        isequal(x[i], x[first_row[level[i]]]) || throw(
+            ArgumentError(
+                "`$name` in the formula of `$path` differs between rows of " *
+                    "`$group = $(data[group][i])`, and needs one value for " *
+                    "each `$group`"
+            )
+        )
+    end
+    return map(x -> x[first_row], data)
+end
+
+# Whether the link keeps the parameter in its range.
+function _check_link(E, p, path)
+    low, high = minmax(E.inverse(-30.0), E.inverse(30.0))
+    low >= p.lower && high <= p.upper && return nothing
+    name = last(split(path, "."))
+    link = (p.lower, p.upper) == (0, Inf) ? "`log($name)`" :
+        (p.lower, p.upper) == (0, 1) ? "`logit($name)`" :
+        (p.lower, p.upper) == (-1, 1) ? "`atanh($name)`" :
+        "a function of `$name` that keeps it there"
+    throw(
+        ArgumentError(
+            "`$path` lies between $(p.lower) and $(p.upper), and its formula " *
+                "can leave that range. Write $link on the left side"
+        )
+    )
+end
