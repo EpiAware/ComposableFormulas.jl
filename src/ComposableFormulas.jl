@@ -1,6 +1,6 @@
 @doc raw"""
-Effects of age, place and other groups on a number in a model, written as a
-formula over a table.
+Write a formula over a table to make any number in a model depend on age, place
+and other groups.
 
 # Examples
 
