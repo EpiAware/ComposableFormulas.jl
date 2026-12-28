@@ -76,6 +76,7 @@ R_pair = [1.5, 1.2, 0.7, 1.5, 0.6, 0.5, 1.0, 1.2, 0.4, 0.8, 0.8, 0.8]
 bars(@transform(people, :R = interaction((; fixed = log.(R_pair)))))
 
 # Each bar is free, which needs enough data for every pair.
+# `(1 | age & place)` instead makes the pairs similar to each other, with the parameters `age_place = (σ, z)`.
 #
 # ## Slopes
 #

@@ -147,8 +147,14 @@ end
     @test_throws "(1 | place) + (x | place)" effects(
         @formula(mu ~ (1 + week | place)), table
     )
-    @test_throws "a column that joins them" effects(
-        @formula(mu ~ (1 | place & age)), table
+    @test_throws "joined by `&`" effects(
+        @formula(mu ~ (1 | place * age)), table
+    )
+    @test_throws "joined by `&`" effects(
+        @formula(mu ~ (1 | place & log(week))), table
+    )
+    @test_throws "no column `day`" effects(
+        @formula(mu ~ (1 | place & day)), table
     )
     @test_throws "a term of its own" effects(
         @formula(mu ~ week & (1 | place)), table
@@ -391,4 +397,102 @@ end
     @test_throws "cannot be centred" given(@formula(mu ~ 1 + (x | place)))
     @test_throws "needs the term `(1 | age)`" given(f; centred = :age)
     @test_throws "only one group" given(f; centred = (:place, :age))
+end
+
+@testitem "groups made of several columns" begin
+    using ComposableFormulas: ComposableFormulas, Parameter, effects, priors
+    using Distributions
+    using StatsModels
+
+    # North has no Sunday, and years are groups after `|`.
+    table = [
+        (; day, place, year, week, pair = "day: $day & place: $place")
+            for year in (2020, 2021) for week in 1.0:3.0
+            for (day, place) in ((:sat, "N"), (:sun, "S"), (:sat, "S"))
+    ]
+    pairs = [
+        "day: sat & place: N", "day: sun & place: S", "day: sat & place: S",
+    ]
+    f = @formula(log(R) ~ 1 + (1 | day & place) + (week | day & place))
+    joined = @formula(log(R) ~ 1 + (1 | pair) + (week | pair))
+    E, reference = effects(f, table), effects(joined, table)
+    a, b = (σ = 0.3, z = [1.0, -0.5, 0.2]), (σ = 0.1, z = [0.4, 0.1, -1.0])
+    θ = (; fixed = [0.2], day_place = a, week_day_place = b)
+    @test (@inferred E(θ)) ==
+        reference((; fixed = [0.2], pair = a, week_pair = b))
+    @test coefnames(E).day_place == coefnames(E).week_day_place == pairs
+    @test occursin("(1 | day & place) + (week | day & place)", sprint(show, E))
+
+    # The names are those of an interaction in StatsModels.
+    fixed = effects(@formula(y ~ 0 + day & place), table)
+    @test issubset(pairs, coefnames(fixed).fixed)
+    @test coefnames(
+        effects(@formula(y ~ (1 | day & place & year)), table)
+    ).day_place_year[1] == "day: sat & place: N & year: 2020"
+
+    # Another table keeps the levels, and a new combination is an error.
+    @test effects(E, table[2])(θ) == E(θ)[2]
+    @test effects(E, table[[3, 1]])(θ) == E(θ)[[3, 1]]
+    new = (; day = :sun, place = "N", week = 1.0)
+    @test_throws "is `day: sun & place: N` in row 1" effects(E, new)
+    levels = [(; day, place) for day in (:sat, :sun) for place in ("N", "S")]
+    every = effects(f, table; levels)
+    @test length(coefnames(every).day_place) == 4
+    @test effects(every, new) isa ComposableFormulas.Effects
+    # `levels` with one of the columns leaves the combinations to the table.
+    @test coefnames(effects(f, table; levels = [(; day = :sat)])) ==
+        coefnames(E)
+
+    # Options take the name of the part.
+    centred = effects(f, table; centred = (; day_place = pairs[1:2]))
+    @test centred(
+        (;
+            θ.fixed, day_place = (; a.σ, level = 0.2 .+ a.σ .* a.z),
+            week_day_place = b,
+        )
+    ) ≈ E(θ)
+    @test effects(f, table; centred = :day_place) isa ComposableFormulas.Effects
+    held = effects(f, table; priors = (; day_place = (; σ = Exponential(0.2))))
+    @test priors(held).day_place.σ == Exponential(0.2)
+    pooled(formula) = effects(
+        f, table; separate = (; day_place = (; σ = formula))
+    )
+    spread = pooled(@formula(log(σ) ~ 0 + day))
+    @test spread(
+        merge(θ, (; day_place = (σ = (; fixed = log.([0.3, 0.6])), z = a.z)))
+    ) ≈ effects(@formula(log(R) ~ 1 + (1 | pair) + (week | pair)), table)(
+        (;
+            fixed = [0.2], week_pair = b,
+            pair = (σ = 1.0, z = [0.3, 0.6, 0.3] .* a.z),
+        )
+    )
+    @test_throws "Use a column that several share" pooled(
+        @formula(log(σ) ~ 1 + (1 | day & place))
+    )
+
+    # A slope of `day` in each place has the same name.
+    clash = [(; day, place) for day in 1:3 for place in (:n, :s)]
+    @test_throws "two parts of the formula are called `day_place`" effects(
+        @formula(mu ~ (1 | day & place) + (day | place)), clash
+    )
+
+    # A term of another package gets one column.
+    struct Bump end
+    struct BumpTerm
+        group::Symbol
+        levels::Vector
+    end
+    (::Bump)(x) = x
+    bump = Bump()
+    ComposableFormulas.read_term(::Bump, columns, data, known, group) =
+        BumpTerm(group, unique(known[group]))
+    ComposableFormulas.parameters(b::BumpTerm) =
+        (; height = Parameter(length(b.levels)))
+    ComposableFormulas.at_rows(b::BumpTerm, data) =
+        Int[findfirst(==(v), b.levels) for v in data[b.group]]
+    ComposableFormulas.row_effects(at::Vector{Int}, θ) = θ.height[at]
+    ComposableFormulas.labels(b::BumpTerm) = b.levels
+    B = effects(@formula(mu ~ 0 + (bump(week) | day & place)), table)
+    @test B((; bump_day_place = (; height = [1.0, 2.0, 3.0]))) ==
+        repeat([1.0, 2.0, 3.0], 6)
 end

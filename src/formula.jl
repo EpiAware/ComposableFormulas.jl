@@ -25,6 +25,8 @@ The right side is a sum of terms:
   parameters `x_place = (σ, z)`.
   It adds no intercept for each place, unlike in lme4, so write
   `(1 | place) + (x | place)` for both, which are then independent.
+- `(1 | day & place)` has a number for each combination of a day and a place in
+  the table, with the parameters `day_place = (σ, z)`.
 
 A column of numbers is a number, and any other column holds groups.
 The values of a group are in the order they first appear in `levels`, and a
@@ -180,7 +182,7 @@ function effects(
     isempty(parts) && throw(ArgumentError("the formula has no effects"))
     _check_separate(apart, first.(parts))
     groups = Dict(
-        first(part) => last(t.args).sym for (t, part) in zip(rhs, own)
+        first(part) => _grouping(t) for (t, part) in zip(rhs, own)
             if _is_group(t)
     )
     terms = _pool(NamedTuple(parts), apart, groups, table, levels)
@@ -265,7 +267,7 @@ function _centre(parts, group, data, rule)
                 "`1 + (1 | $group)`"
         )
     )
-    which = _which(rule, part.levels, data[group], group)
+    which = _which(rule, part.levels, data[part.group], group)
     (; term, levels, numeric) = fixed
     return merge(
         parts, (; fixed = Fixed(term, levels, numeric, true, nothing)),
@@ -340,7 +342,8 @@ function _columns(formula, table; required = true, by = nothing)
     end
     names = filter(in(keys(data)), names)
     required && isempty(names) && return data[(first(keys(data)),)]
-    return NamedTuple{Tuple(names)}(Tuple(_column(data[k], k) for k in names))
+    data = NamedTuple{Tuple(names)}(Tuple(_column(data[k], k) for k in names))
+    return foldl(_joined, _groupings(formula.rhs); init = data)
 end
 _is_columns(by) = by isa Union{Symbol, Tuple{Vararg{Symbol}}}
 _column_names(rhs) = unique(Symbol[t.sym for t in terms(rhs) if t isa Term])
@@ -387,6 +390,45 @@ _numbers(t, data, n) = vec(modelcols(t, data))
 
 _is_group(t) = t isa FunctionTerm && t.f === (|)
 
+# What is after `|`: one column, or several joined by `&`. Those become one
+# column, with a level for each combination that a table has.
+struct Grouping
+    columns::Vector{Symbol}
+end
+_column_name(g::Grouping) = Symbol(join(g.columns, " & "))
+_part_name(g::Grouping) = Symbol(join(g.columns, "_"))
+
+_groupings(rhs) = [
+    _grouping(t) for t in (rhs isa Tuple ? rhs : (rhs,)) if _is_group(t)
+]
+function _grouping(t)
+    columns = _joined_columns(last(t.args))
+    columns === nothing && throw(
+        ArgumentError(
+            "`$(t.exorig)` needs the name of a column after `|`, or several " *
+                "joined by `&`, as in `(1 | day & place)`"
+        )
+    )
+    return Grouping(columns)
+end
+_joined_columns(t) = nothing
+_joined_columns(t::Term) = [t.sym]
+function _joined_columns(t::FunctionTerm)
+    t.f === (&) || return nothing
+    each = map(_joined_columns, t.args)
+    return any(isnothing, each) ? nothing : reduce(vcat, each)
+end
+
+# The levels have the names that StatsModels gives an interaction.
+function _joined(data, (; columns)::Grouping)
+    length(columns) > 1 && all(in(keys(data)), columns) || return data
+    x = map(eachindex(data[first(columns)])) do i
+        join(("$k: $(data[k][i])" for k in columns), " & ")
+    end
+    name = _column_name(Grouping(columns))
+    return merge(data, NamedTuple{(name,)}((x,)))
+end
+
 # The name and the part of a term with parameters of its own, or `nothing` for
 # one that belongs to the fixed effects.
 _own_term(t, data, known, separate) = nothing
@@ -397,9 +439,12 @@ _own_term(t::FunctionTerm, data, known, separate) = _is_group(t) ?
 function _model_term(t::FunctionTerm, data, known, group, separate)
     columns = Tuple(map(_argument, t.args))
     model = Symbol(first(t.exorig.args))
-    name = group === nothing ? model : Symbol(model, "_", group)
+    name = group === nothing ? model : Symbol(model, "_", _part_name(group))
     part = group === nothing ? read_term(t.f, columns, data, known) :
-        _group_term(t, columns, data, known, group, get(separate, name, ()))
+        _group_term(
+            t, columns, data, known, _column_name(group),
+            get(separate, name, ())
+        )
     part === nothing && return nothing
     group === nothing && haskey(separate, name) && throw(
         ArgumentError(
@@ -555,22 +600,17 @@ _is_model(t::FunctionTerm) =
     which(read_term, Tuple{Any, Any, Any, Any})
 
 function _groups(t::FunctionTerm, data, known, separate)
-    slope, group = t.args
-    group isa Term || throw(
-        ArgumentError(
-            "`$(t.exorig)` needs the name of one column after `|`. To group " *
-                "by two, add a column that joins them"
-        )
-    )
+    slope, group = first(t.args), _grouping(t)
+    column = _column_name(group)
     if slope isa FunctionTerm
-        term = _model_term(slope, data, known, group.sym, separate)
-        return term === nothing ? _throw_slope(group.sym, t) : term
+        term = _model_term(slope, data, known, group, separate)
+        return term === nothing ? _throw_slope(column, t) : term
     end
-    name, x = _slope(slope, group.sym, t)
-    levels = unique(known[group.sym])
-    haskey(separate, name) || return name => Groups(x, group.sym, levels, false)
-    _check_spread(separate[name], name, group.sym)
-    return name => Groups(x, group.sym, levels, true)
+    name, x = _slope(slope, _part_name(group), column, t)
+    levels = unique(known[column])
+    haskey(separate, name) || return name => Groups(x, column, levels, false)
+    _check_spread(separate[name], name, column)
+    return name => Groups(x, column, levels, true)
 end
 
 # One effect for each place cannot tell a `σ` for each place, but it can tell
@@ -579,8 +619,8 @@ _check_spread(separate, name, group) = _throw_inseparable(name)
 function _check_spread(formulas::NamedTuple{(:σ,)}, name, group)
     rhs = formulas.σ.rhs
     for t in (rhs isa Tuple ? rhs : (rhs,))
-        by = _is_group(t) ? last(t.args) : t
-        by isa Term && by.sym === group || continue
+        by = _is_group(t) ? _grouping(t) : Grouping(_own_columns(t))
+        _column_name(by) === group || continue
         throw(
             ArgumentError(
                 "the formula of `$name.σ` has an effect for each `$group`, " *
@@ -592,12 +632,13 @@ function _check_spread(formulas::NamedTuple{(:σ,)}, name, group)
     return nothing
 end
 
-function _slope(slope::ConstantTerm, group, t)
-    slope.n == 1 || _throw_slope(group, t)
-    return group, nothing
+function _slope(slope::ConstantTerm, name, column, t)
+    slope.n == 1 || _throw_slope(column, t)
+    return name, nothing
 end
-_slope(slope::Term, group, t) = (Symbol(slope.sym, "_", group), slope.sym)
-_slope(slope, group, t) = _throw_slope(group, t)
+_slope(slope::Term, name, column, t) =
+    (Symbol(slope.sym, "_", name), slope.sym)
+_slope(slope, name, column, t) = _throw_slope(column, t)
 @noinline _throw_slope(group, t) = throw(
     ArgumentError(
         "`$(t.exorig)` needs `1` or the name of one column before `|`. " *

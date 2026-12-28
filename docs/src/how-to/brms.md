@@ -32,7 +32,7 @@ Its page "Series in a formula using ComposableFormulas" shows how to use one as 
 | `(1 + x \| place)` | `(1 \| place) + (x \| place)`, two independent terms with no correlation |
 | `(1 + x \|\| place)` | `(1 \| place) + (x \| place)` |
 | `(1 \| gr(place, by = region))` | `(1 \| place)`, with `separate = (; place = (; σ = @formula(log(σ) ~ 0 + region)))` |
-| `(1 \| place:age)` | `(1 \| pair)`, with a column `pair` that joins the two |
+| `(1 \| place:age)` | `(1 \| place & age)` |
 
 ## Around the formula
 
