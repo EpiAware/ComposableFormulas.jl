@@ -61,13 +61,12 @@ end
 
 # The columns of the terms that only hold numbers.
 function _covariates(terms)
-    ends = cumsum(collect(Int, map(width, terms)))
-    return reduce(
-        vcat, (
-            (last - width(t) + 1):last for (t, last) in zip(terms, ends)
-                if _is_covariate(t)
-        ); init = Int[]
-    )
+    columns, last = Int[], 0
+    for t in terms
+        _is_covariate(t) && append!(columns, last .+ (1:width(t)))
+        last += width(t)
+    end
+    return columns
 end
 _is_covariate(t::InteractionTerm) = all(_is_covariate, t.terms)
 _is_covariate(t) =
