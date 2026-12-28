@@ -28,6 +28,12 @@ using Pkg
 Pkg.add(url = "https://github.com/EpiAware/ComposableFormulas.jl")
 ```
 
+The example below also uses StatsModels for `@formula`, and AlgebraOfGraphics and CairoMakie for the plot:
+
+```julia
+Pkg.add(["StatsModels", "AlgebraOfGraphics", "CairoMakie"])
+```
+
 ## Getting started
 
 The [tutorials](https://composableformulas.epiaware.org/dev/tutorials/) walk through each kind of term.
@@ -54,7 +60,7 @@ The left side, `log(R)`, says that the effects add up on the log scale.
 R(θ)    # R for each row of `people`, from 0.61 to 1.83
 ```
 
-`priors(R)`, from `using ComposableFormulas: priors`, gives a prior for each parameter once Distributions is loaded.
+`priors(R)`, from `using ComposableFormulas: priors`, gives a prior for each parameter, and needs the Distributions package loaded.
 [DistributionsInference](https://distributionsinference.epiaware.org/stable/) then fits the formula with Wren or Turing, as the fitting tutorial in the documentation shows.
 
 A bar for each row, with [AlgebraOfGraphics](https://aog.makie.org/stable/), shows that age has the same effect in both places:
@@ -73,7 +79,8 @@ draw(
 
 ## Related packages
 
-- [ReproductionNumber.jl](https://github.com/EpiAware/ReproductionNumber.jl) turns an R for each group and day into infections.
+- [ComposableTimeSeries.jl](https://composabletimeseries.epiaware.org/dev/) has random walks, autoregressions and other series that can be a term in a formula.
+- [ReproductionNumber.jl](https://reproductionnumber.epiaware.org/dev/) turns an R for each group and day into infections.
 - [CensoredDistributions.jl](https://censoreddistributions.epiaware.org/stable/) scores delays, whose parameters can come from a formula.
 - [ComposedDistributions.jl](https://composeddistributions.epiaware.org/dev/) builds pathways, whose delays and risks can come from a formula.
 - [DistributionsInference.jl](https://distributionsinference.epiaware.org/stable/) fits the effects to data.

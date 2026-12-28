@@ -2,6 +2,13 @@
 #
 # This page is for anyone who needs a number in a model, such as a reproduction number R, to depend on who and where people are.
 # It assumes you can load a table in Julia, and nothing about formulas.
+# The code on this page uses these packages:
+#
+# ```julia
+# using Pkg
+# Pkg.add(url = "https://github.com/EpiAware/ComposableFormulas.jl")
+# Pkg.add(["StatsModels", "DataFramesMeta", "AlgebraOfGraphics", "CairoMakie"])
+# ```
 #
 # ## A table and a formula
 #
@@ -26,6 +33,8 @@ bars(df) = draw(
     figure = (; size = (800, 300))
 );
 
+# `people` has 12 rows, and `bars` will plot a number for each of them.
+#
 # ## Fixed effects
 #
 # The function on the left side is the *link*, the scale on which the effects add up.

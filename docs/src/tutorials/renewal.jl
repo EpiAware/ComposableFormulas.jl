@@ -2,6 +2,21 @@
 #
 # This page is for anyone who wants infections in several places, with a reproduction number R that differs between them.
 # It assumes you have read [Effects of groups](@ref groups), and fits a renewal model for two places.
+# The code on this page uses these packages:
+#
+# ```julia
+# using Pkg
+# Pkg.add([
+#     PackageSpec(url = "https://github.com/EpiAware/ComposableFormulas.jl"),
+#     PackageSpec(url = "https://github.com/EpiAware/DistributionsInference.jl", rev = "dev"),
+#     PackageSpec(url = "https://github.com/EpiAware/ReproductionNumber.jl"),
+#     PackageSpec(url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "dev"),
+# ])
+# Pkg.add([
+#     "StatsModels", "Distributions", "DataFramesMeta", "AlgebraOfGraphics",
+#     "CairoMakie", "StableRNGs", "Wren", "ForwardDiff"
+# ])
+# ```
 #
 # ## R for each place and day
 #
@@ -29,7 +44,7 @@ size(R(θ))
 #
 # ## The infections
 #
-# [ReproductionNumber](https://github.com/EpiAware/ReproductionNumber.jl) turns R into infections, here with a generation time of 5 days on average.
+# [ReproductionNumber](https://reproductionnumber.epiaware.org/dev/) turns R into infections, here with a generation time of 5 days on average.
 # CensoredDistributions works out its share on each whole day.
 
 using ReproductionNumber, CensoredDistributions, Distributions

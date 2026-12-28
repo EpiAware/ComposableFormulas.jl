@@ -34,7 +34,8 @@ const QA_CONFIG = (
 
     # Extra docstring-format options, e.g.
     # (; exported_only_examples = true, require_field_docs = true).
-    docstring = (;),
+    # The fields of `Effects` and `Parameter` are internal, so not listed.
+    docstring = (; require_field_docs = false),
 
     # README section-structure check. `path` is the package root (its
     # README.md). Override `required`/`order` to extend or relax the standard

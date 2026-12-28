@@ -1,9 +1,19 @@
 # [Tutorials](@id tutorials)
 
+These pages are for anyone who builds models in Julia, and needs a number in one to depend on age, place or other groups.
+They assume you can load a table, and nothing about formulas.
+
 ## A first example
 
 The risk of death rises with age.
 `effects` turns that sentence, written as a formula, into a function that gives a risk for each row of a table.
+The example uses these packages:
+
+```julia
+using Pkg
+Pkg.add(url = "https://github.com/EpiAware/ComposableFormulas.jl")
+Pkg.add(["StatsModels"])
+```
 
 ```@example first
 using ComposableFormulas: effects, logit

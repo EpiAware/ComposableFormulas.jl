@@ -3,6 +3,13 @@
 This page is for package authors who want their model to work inside a formula, as in `trend(week)`.
 You need a Julia type for the model.
 To use terms that exist already, see [Effects of groups](@ref groups).
+The code on this page uses these packages:
+
+```julia
+using Pkg
+Pkg.add(url = "https://github.com/EpiAware/ComposableFormulas.jl")
+Pkg.add(["StatsModels", "Distributions"])
+```
 
 ## The whole of a term
 
