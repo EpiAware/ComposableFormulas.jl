@@ -1,0 +1,85 @@
+# Add a term from your own package
+
+This page is for package authors who want their model to work inside a formula, as in `trend(week)`. You need a Julia type for the model. To use terms that exist already, see [Effects of groups](/tutorials/groups#groups).
+
+## The whole of a term
+
+Here a random walk becomes a term. The user makes the model beside the formula, and calls it on a column.
+
+```julia
+using ComposableFormulas: ComposableFormulas, Parameter, effects
+using StatsModels
+
+struct Walk end        # the model
+
+struct WalkTerm        # how the model reads a table
+    column::Symbol
+    days::UnitRange{Int}
+end
+
+ComposableFormulas.read_term(::Walk, columns, data, known) =
+    WalkTerm(only(columns), UnitRange(extrema(known[only(columns)])...))
+ComposableFormulas.parameters(w::WalkTerm) =
+    (σ = Parameter(; lower = 0), z = Parameter(length(w.days)))
+function ComposableFormulas.at_rows(w::WalkTerm, data)
+    issubset(data[w.column], w.days) ||
+        throw(ArgumentError("`$(w.column)` has to be in $(w.days)"))
+    return Int.(data[w.column] .- first(w.days) .+ 1)
+end
+ComposableFormulas.row_effects(day::Vector{Int}, θ) = cumsum(θ.σ .* θ.z)[day]
+```
+
+A formula can now hold it.
+
+```julia
+trend = Walk()
+R = effects(@formula(log(R) ~ 1 + trend(day)), [(; day) for day in 1:5])
+R((fixed = [0.0], trend = (σ = 0.1, z = [0, 1, 1, -1, 2])))
+```
+
+```ansi
+5-element Vector{Float64}:
+ 1.0
+ 1.1051709180756477
+ 1.2214027581601699
+ 1.1051709180756477
+ 1.3498588075760032
+```
+
+The name `trend` is the one the user chose, and labels the parameters.
+
+## What each function does
+
+| Function                                                    | Gives                                                                  |
+|:----------------------------------------------------------- |:---------------------------------------------------------------------- |
+| [`read_term`](/lib/public#ComposableFormulas.read_term)     | Your own object, with the names, steps and groups that the term covers |
+| [`parameters`](/lib/public#ComposableFormulas.parameters)   | The size and range of each parameter                                   |
+| [`at_rows`](/lib/public#ComposableFormulas.at_rows)         | What the values need for the rows of a table                           |
+| [`row_effects`](/lib/public#ComposableFormulas.row_effects) | The effect in each row                                                 |
+| [`labels`](/lib/public#ComposableFormulas.labels)           | What `coefnames` says, if the names of the parameters are not enough   |
+
+The checks on sizes, the priors, the parameters held fixed and the fit all come from `parameters`.
+
+```julia
+using Distributions
+ComposableFormulas.priors(R).trend.σ
+```
+
+```ansi
+Truncated Normal distribution
+Parameters:
+  μ = 0.0
+  σ = 0.5
+Truncation:
+  lower = 0.0
+```
+
+This is half of a normal distribution, as `σ` cannot go below 0. Give `Parameter` a `prior` where the range does not lead to a good one.
+
+## Groups
+
+`(trend(day) | place)` calls `read_term` with a last argument, `:place`, and names the parameters `trend_place`. Add a method for it if each group can have a term of its own, with a row of `z` for each group, and find the row of each place in `at_rows`. `Walk` has no such method, so users get an error that says so.
+
+## Rows outside the term
+
+`at_rows` runs again for every new table. Throw an error if the term has no value for a row, as `Walk` does for a day after the last. `known` holds the columns of `levels`, so users include days to come there. `data` holds those of the table alone, for a term that needs to tell the two apart.

@@ -1,0 +1,135 @@
+# Fitting a formula
+
+This page is for anyone with data that depend on age, place or other groups, who wants to estimate the effects. It assumes you have read [Effects of groups](/tutorials/groups#groups). The example estimates the risk of death by age and place, from counts of cases and deaths.
+
+## The data
+
+We choose the effects, and draw the deaths among 300 cases of each age in each place.
+
+```julia
+using ComposableFormulas: effects, logit
+using StatsModels, Distributions
+using DataFramesMeta, AlgebraOfGraphics, CairoMakie
+using StableRNGs: StableRNG
+
+ages = ["Child", "Adult", "Old"]
+places = ["North", "South", "East", "West", "Coast", "Hills", "City", "Lakes"]
+people = DataFrame([(; age, place) for place in places for age in ages])
+
+risk = effects(@formula(logit(p) ~ 1 + age + (1 | place)), people)
+truth = (
+    fixed = [-3.0, 1.0, 2.5],
+    place = (σ = 0.5, z = [-1.2, 0.3, 1.1, -0.2, 0.8, -0.9, 0.1, 0.4]),
+)
+deaths = rand.(StableRNG(1), Binomial.(300, risk(truth)));
+```
+
+## The priors
+
+Every parameter has a prior, which `priors` shows.
+
+```julia
+using ComposableFormulas: priors
+
+priors(risk).fixed
+```
+
+```
+3-element Vector{Distributions.Normal{Float64}}:
+ Normal(0.0, 1.0)
+ Normal(0.0, 1.0)
+ Normal(0.0, 1.0)
+```
+
+These are on the scale of the link. On the logit scale `Normal(0, 1)` puts the risk for a child near a half, and we expect it to be far smaller. `priors` in `effects` replaces a prior by its name, and leaves the others as they are.
+
+```julia
+risk = effects(
+    @formula(logit(p) ~ 1 + age + (1 | place)), people;
+    priors = (; fixed = [Normal(-3, 1), Normal(0, 2), Normal(0, 2)])
+)
+priors(risk).place.σ
+```
+
+```
+Truncated Normal distribution
+Parameters:
+  μ = 0.0
+  σ = 0.5
+Truncation:
+  lower = 0.0
+```
+
+A number in place of a distribution holds a parameter fixed, as in `place = (; σ = 0.5)`.
+
+## The fit
+
+[DistributionsInference](https://distributionsinference.epiaware.org/stable/) turns the formula, the data and a likelihood into a model. The likelihood gets the risk for each row as a vector. You write it, so weights for the rows go there, as in `sum(weights .* logpdf.(...))`. A sampler can try values so far out that a risk rounds to 1, which `Binomial` refuses. With `check_args = false` it scores them, and the sampler turns back.
+
+```julia
+using DistributionsInference: from_inference, to_parameters, to_wren
+using Wren, ForwardDiff
+
+died(p) = Binomial(300, p; check_args = false)
+loglik(p, deaths) = sum(logpdf.(died.(p), deaths))
+model = to_wren(risk, deaths; loglik)
+chain = Wren.nuts(
+    StableRNG(2), model, 1000, 1;
+    adtype = Wren.AutoForwardDiff(), progress = false
+);
+```
+
+`to_turing` gives the same model for Turing, and `to_logdensity` a log density for any other sampler.
+
+## The effects
+
+`to_parameters` gives the draws of each parameter. The bars are 90% intervals, and the crosses the effects that drew the data.
+
+```julia
+draws = reduce(hcat, to_parameters(risk, chain).fixed)
+estimates = DataFrame(
+    name = coefnames(risk).fixed, truth = truth.fixed,
+    lower = quantile.(eachrow(draws), 0.05),
+    upper = quantile.(eachrow(draws), 0.95)
+)
+by_name = :name => sorter(estimates.name...) => ""
+draw(
+    data(estimates) * (
+        mapping(by_name, :lower, :upper) *
+            visual(Rangebars; linewidth = 6, alpha = 0.4) +
+            mapping(by_name, :truth) * visual(Scatter; marker = :xcross)
+    );
+    axis = (; ylabel = "Effect (logit scale)")
+)
+```
+
+The fit recovers all three.
+
+## The risk in each group
+
+`from_inference` gives the risk in each row, for every draw. The bars are 90% intervals, the crosses the true risks, and the circles the share who died.
+
+```julia
+fits = reduce(hcat, from_inference(risk, chain; each = true))
+summary = @transform(
+    people, :lower = 100 .* quantile.(eachrow(fits), 0.05),
+    :upper = 100 .* quantile.(eachrow(fits), 0.95),
+    :truth = 100 .* risk(truth), :share = 100 .* deaths ./ 300
+)
+by_place = :place => sorter(places...) => "Place"
+draw(
+    data(summary) * (
+        mapping(by_place, :lower, :upper) *
+            visual(Rangebars; linewidth = 6, alpha = 0.4) +
+            mapping(by_place, :truth) * visual(Scatter; marker = :xcross) +
+            mapping(by_place, :share) *
+            visual(Scatter; marker = :circle, color = :transparent, strokewidth = 1)
+    ) * mapping(; row = :age => sorter(ages...));
+    axis = (; ylabel = "Risk of death (%)"),
+    facet = (; linkyaxes = :none), figure = (; size = (800, 600))
+)
+```
+
+Each place borrows from the others, so the fit is closer to the true risks than the shares are.
+
+To get the risk for other rows, use the same chain with `from_inference(effects(risk, table), chain; each = true)`.
