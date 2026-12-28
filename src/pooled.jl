@@ -37,11 +37,11 @@ function _pooled(part, term, formulas, group, table, levels)
         path, formula = "$term.$name", formulas[name]
         rows = _group_rows(formula, group, path, table, levels)
         p = ps[name]
-        n = length(rows[group])
+        n = length(first(rows))
         p isa Parameter{1} && p.size == (n,) || throw(
             ArgumentError(
-                "`$path` is not one number for each `$group`, so it cannot " *
-                    "have a formula"
+                "`$path` is not one number for each " *
+                    "`$(_column_name(group))`, so it cannot have a formula"
             )
         )
         E = effects(formula, rows)
@@ -52,11 +52,12 @@ function _pooled(part, term, formulas, group, table, levels)
 end
 
 # A table with one row for each group, in the order of the groups.
-function _group_rows(formula, group, path, table, levels)
+function _group_rows(formula, grouping, path, table, levels)
+    group = _column_name(grouping)
     columns(t) = Tables.columntable(_is_row(t) ? [t] : t)
-    in_levels = haskey(columns(levels), group)
+    in_levels = all(in(keys(columns(levels))), grouping.columns)
     source = columns(in_levels ? levels : table)
-    names = Tuple(union([group], _column_names(formula.rhs)))
+    names = Tuple(union(grouping.columns, _column_names(formula.rhs)))
     i = findfirst(!in(keys(source)), names)
     i === nothing || throw(
         ArgumentError(
@@ -66,6 +67,7 @@ function _group_rows(formula, group, path, table, levels)
         )
     )
     data = NamedTuple{names}(map(k -> _column(source[k], k), names))
+    data = _joined(data, grouping)
     level = _level(unique(data[group]), data[group], group)
     first_row = [findfirst(==(i), level) for i in 1:maximum(level; init = 0)]
     for (name, x) in pairs(data), i in eachindex(level)
