@@ -250,14 +250,16 @@ _read(p::Shape{1}, held::Mixed, x, i) = x[(i - 1) .+ held.at], i + only(p.size)
 
 # `held`, with what a fit works on for the parts where that is not the
 # parameters: the covariates of `qr`, and a group that is centred in part.
-_hold_changed(held, terms) = NamedTuple{keys(held)}(
-    map((h, t) -> _change(h, t), values(held), values(terms))
+_hold_changed(held, terms, priors) = NamedTuple{keys(held)}(
+    map(
+        (h, t) -> _change(h, t, priors), values(held), values(terms)
+    )
 )
-_change(held, term) = held
-_change(held, term::Fixed) = term.rotation === nothing ? held :
-    Rotated(term.rotation, length(labels(term)))
-_change(held, term::Centred) = held.level === nothing && !all(term.which) ?
-    merge(held, (; level = Mixed(term.which))) : held
+_change(held, term, priors) = held
+function _change(held, term::Centred, priors)
+    held.level === nothing && !all(term.which) || return held
+    return merge(held, (; level = Mixed(term.which)))
+end
 
 # The parameters, from what a fit works on.
 function _to_parameters(E, θ)
@@ -271,7 +273,9 @@ function _to_parameters(E, θ)
     return merge(NamedTuple{keys(θ)}(each), (; fixed))
 end
 _shift(held, fixed, x) = nothing
-_shift(::Rotated, fixed, x) = first(fixed) - first(x)
+# No shift without an intercept to estimate, as a fit then has no average.
+_shift(held::Rotated, fixed, x) =
+    held.has_average ? first(fixed) - first(x) : zero(eltype(fixed))
 
 _settle(::Tuple{}, ::Tuple{}, ::Tuple{}, intercept, shift) = ()
 _settle(parts::Tuple, held::Tuple, each::Tuple, intercept, shift) = (

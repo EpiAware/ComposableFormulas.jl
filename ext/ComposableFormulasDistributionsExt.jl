@@ -77,7 +77,18 @@ _one(::Parameter, given, name) = throw(
             "hold it fixed"
     )
 )
-_several(p::Parameter, given, name) = throw(
+# Numbers among the priors of the coefficients hold those, and `nothing` is the
+# default.
+function _several(p::Parameter, given, name)
+    name == "fixed" && _is_mixed(given) || _throw_several(p, name)
+    _check_size(p, given, name)
+    foreach(g -> g === nothing || _check_range(p, g, name), given)
+    return map(g -> something(g, _default(p)), given)
+end
+_is_mixed(given) = false
+_is_mixed(given::AbstractVector) =
+    all(g -> g isa Union{_Element, Nothing}, given)
+_throw_several(p, name) = throw(
     ArgumentError(
         "the prior for `$name` has to be a distribution, an array of " *
             "$(_size_text(p.size)) distributions, or an array of " *

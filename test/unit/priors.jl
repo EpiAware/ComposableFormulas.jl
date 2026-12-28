@@ -413,3 +413,107 @@ end
         @test_throws message to_logdensity(E, zeros(12); loglik = score)
     end
 end
+
+@testitem "single coefficients can be held" setup = [Fitting] begin
+    using DistributionsInference: estimated_rows, reconstruct_rows,
+        to_parameter_distribution
+    using LinearAlgebra: I, logabsdet
+    using StableRNGs: StableRNG
+    using Wren: Wren
+
+    rng = StableRNG(1)
+    days = (:mon, :tue, :sun)
+    table = [
+        (;
+            a = 5 + randn(rng), b = 3 + randn(rng), c = randn(rng),
+            day = days[mod1(i, 3)], place = mod1(i, 5),
+        ) for i in 1:60
+    ]
+    y = randn(rng, 60)
+    f = @formula(y ~ 1 + a + day + b + c + (1 | place))
+    score(m, y) = sum(logpdf.(Normal.(m, 1), y))
+    names = ["(Intercept)", "a", "day: tue", "day: sun", "b", "c"]
+    normal = Normal(0, 1)
+    given = (
+        ["day: sun" => 0] => [normal, normal, normal, 0, normal, normal],
+        ("b" => 2) => [normal, normal, normal, normal, 2, normal],
+        ["c" => Normal(0, 0.5), "a" => 0.3] =>
+            [normal, 0.3, normal, normal, normal, Normal(0, 0.5)],
+        ["(Intercept)" => 1, "b" => nothing] =>
+            [1, normal, normal, normal, normal, normal],
+    )
+    for (fixed, all_priors) in given, qr in (false, true),
+            centred in (nothing, :place, (; place = [1, 3]))
+
+        E = effects(f, table; priors = (; fixed), qr, centred)
+        @test coefnames(E).fixed == names
+        @test priors(E).fixed == all_priors
+        # The same as one prior for each, in order.
+        in_order = effects(
+            f, table; priors = (; fixed = all_priors), qr, centred
+        )
+        x = [0.1 .* randn(rng, 5); 0.7; 0.1 .* randn(rng, 5)]
+        density(E) = logdensity(to_logdensity(E, y; loglik = score), x)
+        @test density(E) == density(in_order)
+
+        # The log density by hand, at the parameters that `x` gives.
+        read(x) = map(only, to_parameters(E, reshape(x, :, 1)))
+        θ = read(x)
+        u = centred === nothing ? Symbol("place.z") : Symbol("place.level")
+        is_free = .!isa.(all_priors, Real)
+        @test θ.fixed[.!is_free] == all_priors[.!is_free]
+        intercept, β = θ.fixed[1], θ.fixed
+        level = centred === nothing ? intercept .+ 0.7 .* θ[u] : θ[u]
+        mu = [
+            level[t.place] + β[2] * t.a + β[3] * (t.day == :tue) +
+                β[4] * (t.day == :sun) + β[5] * t.b + β[6] * t.c for t in table
+        ]
+        @test reconstruct_rows(E, x) ≈ mu
+        by_hand = score(mu, y) + sum(logpdf.(all_priors[is_free], β[is_free])) +
+            logpdf(truncated(Normal(0, 0.5); lower = 0), 0.7) + sum(
+            logpdf.(centred === nothing ? normal : Normal(intercept, 0.7), θ[u])
+        )
+        free(x) = (θ = read(x); [θ.fixed[is_free]; θ[Symbol("place.σ")]; θ[u]])
+        change = reduce(
+            hcat, (free(x .+ d) .- free(x .- d)) ./ 2.0e-4
+                for d in eachcol(1.0e-4 * Matrix(1.0I, 11, 11))
+        )
+        @test density(E) ≈ by_hand + first(logabsdet(change)) rtol = 1.0e-7
+    end
+
+    # A fit, and another table.
+    E = effects(f, table; priors = (; fixed = ["day: sun" => 0.25]))
+    @test first(estimated_rows(E)).name == :fixed_estimated
+    chain = Wren.nuts(
+        StableRNG(3), to_wren(E, y; loglik = score), 200, 1;
+        adtype = Wren.AutoForwardDiff(), progress = false
+    )
+    found = to_parameters(E, chain)
+    @test all(β -> β[4] == 0.25, found.fixed)
+    @test length(from_inference(effects(E, table[1:2]), chain; each = true)) ==
+        length(found.fixed)
+    @test_throws "a coefficient held at a number" to_parameter_distribution(
+        E, chain
+    )
+    # Every one held is `fixed` held as a whole.
+    every = effects(f, table; priors = (; fixed = names .=> 1:6))
+    @test priors(every).fixed == 1:6
+    @test first(estimated_rows(every)).name == Symbol("place.σ")
+
+    build(fixed; keywords...) =
+        effects(f, table; priors = (; fixed), keywords...)
+    @test_throws "`day: sat`, and the formula has `(Intercept)`" build(
+        ["day: sat" => 0]
+    )
+    @test_throws "`a` has two priors" build(["a" => 0, "a" => normal])
+    @test_throws "all given by name" build(["a" => 0, normal])
+    @test_throws "has to be a distribution" priors(build(["a" => "0"]))
+    @test_throws "has size 2" priors(build([0, normal]))
+    @test_throws "formula has 1 to estimate" build(
+        ["a" => 0, "b" => 0]; qr = true
+    )
+    limited = truncated(Normal(); lower = 0)
+    @test_throws "the one for `b` has some" to_logdensity(
+        build(["a" => 0, "b" => limited]; qr = true), y; loglik = score
+    )
+end

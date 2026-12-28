@@ -5,7 +5,8 @@ receives the number for each row.
 """
 module ComposableFormulasDistributionsInferenceExt
 
-using ComposableFormulas: AroundIntercept, Effects, Mixed, Parameter, Rotated,
+using ComposableFormulas: AroundIntercept, Effects, Mixed, Parameter,
+    PartlyHeld, Rotated,
     _centred_logprior, _is_centred, _turn_back, _unflatten, coefnames, priors
 using Distributions: Distribution, Normal, UnivariateDistribution, insupport,
     logpdf, mean, median, product_distribution
@@ -37,16 +38,22 @@ function _has_free_level(E)
     return group !== nothing && !(E.held[group].level isa AbstractArray)
 end
 _level_name(E, group) =
-    Symbol(group, _is_rotated(E) ? ".level_rotated" : ".level")
+    Symbol(group, _has_average(E) ? ".level_rotated" : ".level")
 _centred_group(E) = _is_centred(E) ? _group_name(E.info.centred) : nothing
 _group_name(group::Symbol) = group
 _group_name(::NamedTuple{K}) where {K} = only(K)
-_is_rotated(E) = haskey(E.held, :fixed) && E.held.fixed isa Rotated
+_rotation(E) = haskey(E.held, :fixed) ? _rotation_in(E.held.fixed) : nothing
+_rotation_in(held) = nothing
+_rotation_in(held::Rotated) = held
+_rotation_in(held::PartlyHeld) = held.turned
+_is_rotated(E) = _rotation(E) !== nothing
+_has_average(E) = _is_rotated(E) && _rotation(E).has_average
+_is_partly_held(E) = haskey(E.held, :fixed) && E.held.fixed isa PartlyHeld
 _is_mixed(E) =
     _is_centred(E) && E.held[_centred_group(E)].level isa Mixed
 
 function _worked_on(E, row)
-    row.name === :fixed && _is_rotated(E) && return [_rotated(E, row)]
+    row.name === :fixed && return [_worked_on(E, row, E.held.fixed)]
     group = _centred_group(E)
     row.name === Symbol(group, ".level") || return [row]
     held = E.held[group].level
@@ -67,12 +74,21 @@ function _split(mixed, group, row)
     return n == 0 ? [z] : [(; row..., value = zeros(n)), z]
 end
 
-# The prior stays on the coefficients, and `extra_logprior` adds it.
-function _rotated(E, row)
-    _check_no_limits(priors(E).fixed, coefnames(E).fixed)
-    value = _turn_back(E.held.fixed, row.value)
+# For `fixed`, the coefficients that are estimated, and turned for `qr`. The
+# prior of those stays on the coefficients, and `extra_logprior` adds it.
+_worked_on(E, row, held) = row
+function _worked_on(E, row, held::Union{PartlyHeld, Rotated})
+    given, names = _estimated(held, priors(E).fixed), coefnames(E).fixed
+    value = _centre(given)
+    _is_rotated(E) || return (;
+        row..., name = :fixed_estimated, value, prior = _joint(given),
+    )
+    _check_no_limits(given, _estimated(held, names))
+    value = _turn_back(_rotation(E), value)
     return (; row..., name = :fixed_rotated, value, prior = nothing)
 end
+_estimated(held, x) = x
+_estimated(held::PartlyHeld, x) = map(identity, x[held.at .> 1])
 function _check_no_limits(priors::AbstractArray, names)
     i = findfirst(d -> isfinite(minimum(d)) || isfinite(maximum(d)), priors)
     return i === nothing || _throw_limits(" for `$(names[i])`")
@@ -90,16 +106,17 @@ _throw_limits(which) = throw(
 # The prior of the coefficients, and what the change to `fixed_rotated` adds to
 # the log density.
 extra_prior_state(E::Effects) = _is_rotated(E) ? (;
-        prior = _joint(priors(E).fixed),
-        change = first(logabsdet(E.held.fixed.turn)),
+        prior = _joint(_estimated(E.held.fixed, priors(E).fixed)),
+        change = first(logabsdet(_rotation(E).turn)),
     ) : nothing
 function extra_logprior(E::Effects, values, x, state)
     state === nothing && !_is_centred(E) && return 0.0
     θ = _unflatten(E, x)
-    return _centred_logprior(E, θ) + _fixed_logprior(state, θ)
+    return _centred_logprior(E, θ) + _fixed_logprior(state, E.held.fixed, θ)
 end
-_fixed_logprior(::Nothing, θ) = 0.0
-_fixed_logprior((; prior, change), θ) = logpdf(prior, θ.fixed) + change
+_fixed_logprior(::Nothing, held, θ) = 0.0
+_fixed_logprior((; prior, change), held, θ) =
+    logpdf(prior, _estimated(held, θ.fixed)) + change
 
 # The parameters, whatever the fit worked on.
 function to_parameters(
@@ -108,7 +125,7 @@ function to_parameters(
     raw = invoke(
         to_parameters, Tuple{Any, FlexiChains.FlexiChain}, E, chain; kwargs...
     )
-    _is_mixed(E) || _is_rotated(E) || return raw
+    _is_mixed(E) || _is_rotated(E) || _is_partly_held(E) || return raw
     draws = map(eachindex(first(raw))) do i
         x = reduce(vcat, vec(collect(draws[i])) for draws in raw)
         _by_name((), _unflatten(E, x))
@@ -116,7 +133,8 @@ function to_parameters(
     level = _has_free_level(E) ? Symbol(_centred_group(E), ".level") : nothing
     names = [
         row.name for row in _parameters(E)
-            if row.prior !== nothing || row.name === level
+            if row.prior !== nothing || row.name === level ||
+            row.name === :fixed && _is_partly_held(E)
     ]
     return NamedTuple{Tuple(names)}(
         Tuple([draw[name] for draw in draws] for name in names)
@@ -132,7 +150,8 @@ function to_parameter_distribution(
         E::Effects, chain::FlexiChains.FlexiChain; kwargs...
     )
     option = _is_rotated(E) ? "`qr`" :
-        _is_mixed(E) ? "a group that is centred in part" : nothing
+        _is_mixed(E) ? "a group that is centred in part" :
+        _is_partly_held(E) ? "a coefficient held at a number" : nothing
     option === nothing || throw(
         ArgumentError(
             "`to_parameter_distribution` does not support $option. Leave it " *

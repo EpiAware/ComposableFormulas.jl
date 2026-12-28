@@ -17,11 +17,13 @@ See [Effects of groups](@ref groups) for what each term means.
 | `scale(x)`, `x - mean(x)` | A column in the table, as a function gets one row at a time |
 | `offset(log(population))` | The same, after `using ComposableFormulas: offset` |
 | `ar()`, `arma()`, `gp(week)` | `trend(week)`, where `trend` is a model from ComposableTimeSeries |
-| `s(x)` | Splines are not available, but a smooth series over time is, and [a package can add a term](@ref new-term) |
+| `s(age)` | `trend(age)`, where `trend = chain(RandomWalk(), Spline(60; every = 16))` is from ComposableTimeSeries and 60 is the oldest age |
 | `poly(x, 2)` | `x + x^2`, the same curve with other parameters |
 
-[ComposableTimeSeries](https://composabletimeseries.epiaware.org/dev/) has autoregressions, random walks, ARIMA models and Gaussian processes.
+[ComposableTimeSeries](https://composabletimeseries.epiaware.org/dev/) has autoregressions, random walks, ARIMA models, Gaussian processes and splines.
 Its page "Series in a formula using ComposableFormulas" shows how to use one as a term.
+Its spline is a random walk on the coefficients of B-splines, so it is not the same smooth as the thin plate of mgcv, which `s` uses.
+Other terms can come from any package, as in [Add a term from your own package](@ref new-term).
 
 ## Groups
 
@@ -39,4 +41,5 @@ Its page "Series in a formula using ComposableFormulas" shows how to use one as 
 - The left side names the number that the formula gives, not a column of data, and its function is the link.
 - Data and weights go in the likelihood, as in [Fitting a formula](@ref fitting).
 - Priors go in `priors`, by the name of the parameter, as in `priors = (; fixed = Normal(0, 0.5))`.
+- `set_prior("constant(0)", coef = "x")` is `priors = (; fixed = ["x" => 0])`.
 - `coefnames` says what each parameter is.

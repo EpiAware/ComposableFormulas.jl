@@ -81,6 +81,9 @@ chain = Wren.nuts(
 # With 3 places of 100 records and 17 of a single one, it was at least 3 times as fast as either of the others.
 # If most places have more than that, `centred = :place` was the fastest.
 #
+# A number in place of a prior holds a parameter fixed, and pairs name single coefficients.
+# `priors = (; fixed = ["age: Adult" => 0, "age: Old" => Normal(0, 0.5)])` holds the first at 0, gives the second its own prior, and leaves the others with the default.
+#
 # With covariates that are correlated or far from 0, such as two temperatures, `qr = true` makes the fit faster.
 # The model and the priors are the same, and `to_parameters` gives the usual coefficients.
 #

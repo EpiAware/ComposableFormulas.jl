@@ -133,6 +133,17 @@ const TURNED_PARTLY = turned_problem(;
     centred = (; place = [TABLE[1].place]), priors = (; place = (; σ = 0.4))
 )
 turned_partly(x) = logdensity(TURNED_PARTLY, x)
+# One coefficient held at a number, without and with `qr`.
+held_effects(; keywords...) = effects(
+    @formula(logit(p) ~ 1 + age + week + log(1 + week) + (1 | place)), TABLE;
+    priors = (; fixed = ["age: adult" => 0.5]), keywords...
+)
+held_problem(; keywords...) =
+    to_logdensity(held_effects(; keywords...), DEATHS; loglik = deaths_score)
+const HELD = held_problem()
+one_held(x) = logdensity(HELD, x)
+const HELD_TURNED = held_problem(; qr = true, centred = :place)
+one_held_turned(x) = logdensity(HELD_TURNED, x)
 
 # A term as another package adds one: a walk in each place, with `σ` and `z`.
 struct Walk end
@@ -211,6 +222,11 @@ function problems()
         (
             name = "posterior, centred in part, some fixed", f = mixed_partly,
             x = start(5),
+        ),
+        (name = "posterior, one held", f = one_held, x = abs.(start(7))),
+        (
+            name = "posterior, one held and qr", f = one_held_turned,
+            x = abs.(start(7)),
         ),
         (name = "posterior, qr", f = turned, x = abs.(start(8))),
         (
