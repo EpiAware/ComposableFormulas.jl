@@ -9,7 +9,7 @@ using Distributions: Distribution, Normal, Uniform, Univariate,
     UnivariateDistribution, truncated
 
 ComposableFormulas.priors(E::Effects) =
-    _priors(E.parameters, E.info.priors, "")
+    _priors(E.info.parameters, E.info.priors, "")
 
 _priors(ps::NamedTuple{K}, given, name) where {K} = NamedTuple{K}(
     map(k -> _priors(ps[k], _given(given, k), "$name.$k"), K)

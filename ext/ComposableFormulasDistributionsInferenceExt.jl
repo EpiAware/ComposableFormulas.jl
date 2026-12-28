@@ -12,7 +12,7 @@ using Distributions: Distribution, UnivariateDistribution, mean, median,
 import DistributionsInference: estimated_rows, extra_logprior, parameter_rows,
     reconstruct_rows
 
-parameter_rows(E::Effects) = _rows((), priors(E), E.parameters)
+parameter_rows(E::Effects) = _rows((), priors(E), E.info.parameters)
 
 # The levels of a centred group have no prior of their own, and are estimated.
 function estimated_rows(E::Effects)
