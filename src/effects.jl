@@ -77,7 +77,8 @@ function _effects(
     _check_priors(priors, ps)
     return Effects(
         map(t -> at_rows(t, data), terms), _offsets(formula, data), inverse,
-        map(_shape, ps), _hold_changed(_held(ps, priors), terms), arrangement,
+        map(_shape, ps), _hold_changed(_held(ps, priors), terms, priors),
+        arrangement,
         Info(
             formula, length(first(data)), terms, ps, priors, by, centred,
             separate, qr

@@ -120,7 +120,7 @@ end
 @testitem "Effects can be copied inside a gradient" tags =
     [:ad, :enzyme, :enzyme_reverse] begin
     using ADFixtures: AutoEnzyme, BY_WEEK, MANY, PAIRS, SIZED, TABLE,
-        turned_effects, walk
+        held_effects, turned_effects, walk
     using ComposableFormulas: effects, offset
     using DifferentiationInterface: gradient
     using Enzyme: Enzyme
@@ -145,7 +145,7 @@ end
             centred, 6,
         ),
         (effects(f, TABLE; priors = (; place = (; σ = 0.3))), group, 6),
-        (turned_effects(), covariates, 8),
+        (turned_effects(), covariates, 8), (held_effects(), covariates, 8),
         (
             effects(
                 @formula(

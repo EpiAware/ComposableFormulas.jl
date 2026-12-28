@@ -5,32 +5,39 @@
 # what turns them into the coefficients, from the table the effects were built
 # with.
 struct Rotation
-    "The intercept, if there is one, and then the covariates, in `fixed`."
+    "The intercept, if it is estimated, and then the covariates, among the
+    coefficients that are estimated."
     columns::Vector{Int}
     "What the numbers are multiplied by."
     turn::Matrix{Float64}
+    "Whether the intercept is the one at the average covariates."
+    has_average::Bool
 end
 
 function _rotate(parts, priors, data)
     fixed = get(parts, :fixed, nothing)
     names = fixed === nothing ? String[] : labels(fixed)
     columns = fixed === nothing ? Int[] : _covariates(fixed.term.terms)
-    length(columns) > 1 || throw(
-        ArgumentError(
-            "`qr` is for two or more covariates that are numbers, and the " *
-                "formula has $(length(columns)). Leave it out"
-        )
-    )
+    is_free = _is_free(priors, length(names))
     get(priors, :fixed, nothing) isa AbstractArray{<:Real} && throw(
         ArgumentError(
             "`qr` changes how `fixed` is estimated, and `priors` holds it " *
                 "at numbers. Leave out `qr`"
         )
     )
+    filter!(j -> is_free[j], columns)
+    length(columns) > 1 || throw(
+        ArgumentError(
+            "`qr` is for two or more covariates that are numbers, and the " *
+                "formula has $(length(columns)) to estimate. Leave it out"
+        )
+    )
     numbers = at_rows(fixed, data)
     X = numbers.X[:, indexin(columns, numbers.columns)]
-    has_intercept = first(names) == "(Intercept)"
-    rotation = _rotation(X, columns, names[columns], has_intercept)
+    has_intercept = first(names) == "(Intercept)" && first(is_free)
+    rotation = _rotation(
+        X, cumsum(is_free)[columns], names[columns], has_intercept
+    )
     (; term, levels, numeric, centred) = fixed
     return merge(
         parts, (; fixed = Fixed(term, levels, numeric, centred, rotation))
@@ -53,9 +60,9 @@ function _rotation(X, columns, names, has_intercept)
         )
     end
     turn = inv(UpperTriangular(R)) .* sqrt(n)
-    has_intercept || return Rotation(columns, turn)
+    has_intercept || return Rotation(columns, turn, false)
     return Rotation(
-        [1; columns], [1.0 -average * turn; zeros(k) turn]
+        [1; columns], [1.0 -average * turn; zeros(k) turn], true
     )
 end
 
@@ -78,11 +85,12 @@ struct Rotated
     at::Vector{Int}
     columns::Vector{Int}
     turn::Matrix{Float64}
+    has_average::Bool
 end
-function Rotated((; columns, turn)::Rotation, n)
+function Rotated((; columns, turn, has_average)::Rotation, n)
     at = collect(length(columns) .+ (1:n))
     at[columns] .= eachindex(columns)
-    return Rotated(at, columns, turn)
+    return Rotated(at, columns, turn, has_average)
 end
 _read(p::Shape{1}, held::Rotated, x, i) = _read(p, nothing, x, i)
 _turn(held, fixed) = fixed

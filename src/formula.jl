@@ -60,6 +60,10 @@ vector.
   They have the names of the parameters, as in
   `(fixed = Normal(0, 0.5), place = (; σ = Exponential(0.2)))`.
   A number in place of a distribution holds that parameter fixed.
+  To name coefficients, use pairs, as in
+  `fixed = ["day: sunday" => 0, "x" => Normal(0, 0.5)]`, where the others keep
+  their default prior.
+  The chain itself then has `fixed_estimated`, those that are not held.
 - `by`: columns to arrange the numbers by, as in `by = (:place, :day)`, which
   gives a matrix with a row for each place and a column for each day.
   Numbers and dates go from first to last, and groups are in the order they
@@ -187,6 +191,7 @@ function effects(
     )
     terms = _pool(NamedTuple(parts), apart, groups, table, levels)
     terms = _centre(terms, centred, data)
+    priors = _in_order(priors, terms)
     _asks_for(qr) && (terms = _rotate(terms, priors, data))
     return _effects(
         terms, inverse, formula, table, priors, by, centred, separate, qr
