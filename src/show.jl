@@ -19,7 +19,7 @@ _text(names::Tuple{Symbol, Vararg{Symbol}}) = repr(names)
 _by_text(sides) = length(sides) == 1 ? _side_text(only(sides)) :
     "(" * join(map(_side_text, sides), ", ") * ")"
 _side_text(name::Symbol) = repr(name)
-_side_text(groups) =
+_side_text(groups::NamedTuple) =
     "$(length(first(groups))) groups of " * join(keys(groups), " & ")
 _centred_text(group) = repr(group)
 _centred_text(centred::NamedTuple{K}) where {K} =
