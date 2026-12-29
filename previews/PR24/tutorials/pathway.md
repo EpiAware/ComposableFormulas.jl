@@ -1,6 +1,20 @@
 # Formulas in a patient pathway
 
-This page is for anyone who follows patients through several events, with delays and risks that depend on who they are. It assumes you have read [Effects of groups](/tutorials/groups#groups).
+This page is for anyone who follows patients through several events, with delays and risks that depend on who they are. It assumes you have read [Effects of groups](/tutorials/groups#groups). The code on this page uses these packages:
+
+```julia
+using Pkg
+Pkg.add([
+    PackageSpec(url = "https://github.com/EpiAware/ComposableFormulas.jl"),
+    PackageSpec(url = "https://github.com/EpiAware/DistributionsInference.jl", rev = "5585887ce0"),
+    PackageSpec(url = "https://github.com/EpiAware/ComposedDistributions.jl", rev = "b7e1e9c8cf"),
+    PackageSpec(url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "50dd8aceae"),
+])
+Pkg.add([
+    "StatsModels", "Distributions", "DataFramesMeta", "AlgebraOfGraphics",
+    "CairoMakie", "StableRNGs", "Wren", "ForwardDiff"
+])
+```
 
 ## A formula for each number
 
@@ -74,7 +88,7 @@ Older people are admitted later and die more often, and delays are longer in the
 The records depend on the parameters of both formulas, so one Wren model estimates them all. Each formula becomes a part of it, built once with `to_wren`. In the model `delay ~ delays` draws the parameters of the delay from their priors, and gives the number for each patient.
 
 ```julia
-using DistributionsInference: from_inference, to_parameters, to_wren
+using InferenceAdapters: from_inference, to_parameters, to_wren
 using Wren, ForwardDiff
 
 risk = effects(

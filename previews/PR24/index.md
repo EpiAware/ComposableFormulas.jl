@@ -1,6 +1,6 @@
 # ComposableFormulas
 
-Effects of age, place and other groups on any number in a model, written as a formula over a table.
+Write a formula over a table to make any number in a model depend on age, place and other groups.
 
 ## Why ComposableFormulas?
 - Write "effects of age and place" once, and use it for a reproduction number, a delay or a risk of death.
@@ -18,6 +18,12 @@ With Julia 1.12 or later:
 ```julia
 using Pkg
 Pkg.add(url = "https://github.com/EpiAware/ComposableFormulas.jl")
+```
+
+The example below also uses StatsModels for `@formula`, and AlgebraOfGraphics and CairoMakie for the plot:
+
+```julia
+Pkg.add(["StatsModels", "AlgebraOfGraphics", "CairoMakie"])
 ```
 
 ## Getting started
@@ -58,7 +64,7 @@ R(θ)    # R for each row of `people`, from 0.61 to 1.83
  0.9160520686201274
 ```
 
-`priors(R)`, from `using ComposableFormulas: priors`, gives a prior for each parameter once Distributions is loaded. [DistributionsInference](https://distributionsinference.epiaware.org/stable/) then fits the formula with Wren or Turing, as the fitting tutorial in the documentation shows.
+`priors(R)`, from `using ComposableFormulas: priors`, gives a prior for each parameter, and needs the Distributions package loaded. [InferenceAdapters](https://distributionsinference.epiaware.org/dev/) then fits the formula with Wren or Turing, as the fitting tutorial in the documentation shows.
 
 A bar for each row, with [AlgebraOfGraphics](https://aog.makie.org/stable/), shows that age has the same effect in both places:
 
@@ -72,21 +78,29 @@ draw(
 )
 ```
 
-![](gjjuoue.png){width=600px height=450px}
+![](vlegpoc.png){width=600px height=450px}
 
 ## Related packages
-- [ReproductionNumber.jl](https://github.com/EpiAware/ReproductionNumber.jl) turns an R for each group and day into infections.
+- [ComposableTimeSeries.jl](https://composabletimeseries.epiaware.org/dev/) has random walks, autoregressions and other series that can be a term in a formula.
+
+- [ReproductionNumber.jl](https://reproductionnumber.epiaware.org/dev/) turns an R for each group and day into infections.
 
 - [CensoredDistributions.jl](https://censoreddistributions.epiaware.org/stable/) scores delays, whose parameters can come from a formula.
 
 - [ComposedDistributions.jl](https://composeddistributions.epiaware.org/dev/) builds pathways, whose delays and risks can come from a formula.
 
-- [DistributionsInference.jl](https://distributionsinference.epiaware.org/stable/) fits the effects to data.
+- [InferenceAdapters.jl](https://distributionsinference.epiaware.org/dev/) fits the effects to data.
 
 - [StatsModels.jl](https://juliastats.org/StatsModels.jl/stable/) provides `@formula` and the coding of groups.
 
 ## Where to learn more
 - [GitHub Repository](https://github.com/EpiAware/ComposableFormulas.jl)
+
+## Contributors
+
+Thanks to everyone who has contributed.
+
+      Sam Abbott💻
 
 ## Contributing
 

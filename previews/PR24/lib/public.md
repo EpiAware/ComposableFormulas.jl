@@ -1,7 +1,7 @@
 # Public API — ComposableFormulas.jl
 
-Effects of age, place and other groups on a number in a model, written as a
-formula over a table.
+Write a formula over a table to make any number in a model depend on age, place
+and other groups.
 
 # Examples
 
@@ -64,6 +64,8 @@ The size and range of one parameter of a term.
 Everything else follows from this: the checks, the names of the parameters in
 a fit, and its default prior, which [`priors`](@ref) describes.
 Give `prior` where the range alone does not lead to a good one.
+
+The fields are internal: `size`, `lower`, `upper` and `prior`.
 
 # Arguments
 - `size`: the size of the parameter, nothing for a single number.
@@ -178,6 +180,9 @@ vector.
   appear in the table.
   The table can be in any order, and needs one row for each place and day.
   A day that is in no row has no column.
+  A table with a row for each group can stand for several columns, as in
+  `by = (groups, :day)` with `groups = [(age = :child, place = :north), ...]`.
+  The matrix then has a row for each group, in the order of `groups`.
 - `centred`: the name of one group, as in `centred = :place` for `(1 | place)`.
   Its parameters are then `place = (σ, level)`, where `level` is the intercept
   of each place, on the scale of the link, with the prior
@@ -304,6 +309,30 @@ p((; fixed = [logit(0.25)]))
 
 1-element Vector{Float64}:
  0.25
+```
+
+## `model_priors`
+
+    model_priors(part)
+
+The names of the parameters of a term whose prior is part of the model, a tuple.
+
+Such a prior says how the numbers vary, as for the steps of a random walk, and
+the data alone cannot place them.
+A fit without priors refuses a formula with any.
+The prior of a coefficient, or of how large the steps are, is not part of the
+model.
+
+A term with only single numbers has none.
+One with arrays needs a method, and returns `()` if it has none.
+
+# Arguments
+- `part`: what [`read_term`](@ref) returned.
+
+# Examples
+
+```julia
+ComposableFormulas.model_priors(w::Walk) = (:z,)
 ```
 
 ## `offset`
