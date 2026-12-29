@@ -1,5 +1,5 @@
 @doc raw"""
-The effects that a formula describes, as a function from parameters to one
+The predictor that a formula describes, a function from parameters to one
 number for each row of `table`, in the order of its rows.
 
 The left side of the formula gives the link.
@@ -10,9 +10,10 @@ it is a label that need not be a column.
 
 The right side is a sum of terms:
 
-- `1 + age + week`, `age & week` and `age * week` are fixed effects as in
-  StatsModels.jl, with one vector of parameters, `fixed`.
-  There is an intercept unless the formula has `0 +`.
+- `1 + age + week`, `age & week` and `age * week` are as in StatsModels.jl,
+  with the number `intercept` and the vector `coef` as parameters.
+  There is no `intercept` if the formula has `0 +`, and no `coef` if it has
+  nothing else.
   A function, as in `log(week)`, gets one row at a time.
 - `(1 | place)` is an effect for each place, `σ * z`, with the parameters
   `place = (σ, z)`.
@@ -30,11 +31,11 @@ The right side is a sum of terms:
 
 A column of numbers is a number, and any other column holds groups.
 The values of a group are in the order they first appear in `levels`, and a
-fixed effect compares each with the first.
+coefficient compares each with the first.
 A column after `|` holds groups whatever its type.
 
 To estimate only some of the parameters, hold the others fixed with `priors`.
-With Enzyme, a function that holds effects in a local variable needs
+With Enzyme, a function that holds a predictor in a local variable needs
 `AutoEnzyme(; function_annotation = Enzyme.Const)`, as one that holds any
 other array does.
 In forward mode a global variable passed among the parameters gives an error
@@ -42,28 +43,29 @@ unless it is `const`.
 If only one number is estimated, Enzyme can instead give a wrong gradient for a
 global `σ`, without an error.
 
-Given effects `E` and another table, `effects` gives the same effects for the
+Given a predictor `E` and another table, `predictor` gives the same one for the
 rows of that table, with the same parameters.
-A single row, as in `effects(E, (; age = :adult))`, gives one number and not a
+A single row, as in `predictor(E, (; age = :adult))`, gives one number and not a
 vector.
 
 # Arguments
 - `formula`: a formula from `@formula`.
 - `table`: any Tables.jl table, such as a `DataFrame` or a vector of named
   tuples.
-- `E`: effects from an earlier call.
+- `E`: a predictor from an earlier call.
 
 # Keyword Arguments
 - `levels`: a table with every value each group can take, for when `table`
   may not have them all.
 - `priors`: priors for a fit, in place of those that [`priors`](@ref) gives.
   They have the names of the parameters, as in
-  `(fixed = Normal(0, 0.5), place = (; σ = Exponential(0.2)))`.
+  `(coef = Normal(0, 0.5), place = (; σ = Exponential(0.2)))`.
+  `coef` is every coefficient other than the intercept.
   A number in place of a distribution holds that parameter fixed.
   To name coefficients, use pairs, as in
-  `fixed = ["day: sunday" => 0, "x" => Normal(0, 0.5)]`, where the others keep
+  `coef = ["day: sunday" => 0, "x" => Normal(0, 0.5)]`, where the others keep
   their default prior.
-  The chain itself then has `fixed_estimated`, those that are not held.
+  The chain itself then has `coef_estimated`, those that are not held.
 - `by`: columns to arrange the numbers by, as in `by = (:place, :day)`, which
   gives a matrix with a row for each place and a column for each day.
   Numbers and dates go from first to last, and groups are in the order they
@@ -94,10 +96,11 @@ vector.
   It is much faster if the covariates are correlated or far from 0.
   The model is the same, with the priors on the coefficients as they were
   written, which cannot have limits.
-  Only columns of numbers among the fixed effects change, and the parameters
+  Only columns of numbers among the coefficients change, and the parameters
   are the usual ones.
-  In the chain itself `fixed_rotated` takes the place of `fixed`, and
-  `place.level_rotated` that of the `place.level` of a `centred` group.
+  In the chain itself `coef_rotated` takes the place of `intercept` and
+  `coef`, and `place.level_rotated` that of the `place.level` of a `centred`
+  group.
 - `separate`: parameters that differ between groups, for a model of another
   package that supports it.
   With `(trend(week) | place)`, `separate = (; trend_place = :σ)` gives each
@@ -113,12 +116,15 @@ vector.
 # Examples
 
 ```jldoctest
-using ComposableFormulas: effects
+using ComposableFormulas: predictor
 using StatsModels
 
 people = [(; age, place) for place in (:n, :s) for age in (:child, :adult)]
-R = effects(@formula(log(R) ~ 1 + age + (1 | place)), people)
-θ = (fixed = [log(1.5), log(0.5)], place = (σ = 0.1, z = [0.0, 0.0]))
+R = predictor(@formula(log(R) ~ 1 + age + (1 | place)), people)
+θ = (
+    intercept = log(1.5), coef = [log(0.5)],
+    place = (σ = 0.1, z = [0.0, 0.0]),
+)
 round.(R(θ); digits = 2)
 
 # output
@@ -133,12 +139,12 @@ round.(R(θ); digits = 2)
 With `by`, the numbers form an array:
 
 ```jldoctest
-using ComposableFormulas: effects
+using ComposableFormulas: predictor
 using StatsModels
 
 table = [(; place, day) for place in (:north, :south) for day in 1:3]
-R = effects(@formula(mu ~ 0 + place + day), table; by = (:place, :day))
-R((; fixed = [10, 20, 1]))
+R = predictor(@formula(mu ~ 0 + place + day), table; by = (:place, :day))
+R((; coef = [10, 20, 1]))
 
 # output
 
@@ -147,22 +153,22 @@ R((; fixed = [10, 20, 1]))
  21.0  22.0  23.0
 ```
 
-The same effects for one person:
+The same predictor for one person:
 
 ```jldoctest
-using ComposableFormulas: effects
+using ComposableFormulas: predictor
 using StatsModels
 
 people = [(; age) for age in (:child, :adult)]
-R = effects(@formula(log(R) ~ 1 + age), people)
-effects(R, (; age = :adult))((; fixed = [0.0, log(2)]))
+R = predictor(@formula(log(R) ~ 1 + age), people)
+predictor(R, (; age = :adult))((intercept = 0.0, coef = [log(2)]))
 
 # output
 
 2.0
 ```
 """
-function effects(
+function predictor(
         formula::FormulaTerm, table; levels = table, priors = (;), by = nothing,
         centred = nothing, separate = (;), qr = false
     )
@@ -175,10 +181,16 @@ function effects(
     filter!(!_is_offset, rhs)
     apart = _separate(separate)
     own = map(t -> _own_term(t, data, known, apart), rhs)
-    fixed = _fixed(rhs[own .=== nothing], known)
+    coef = _coefficients(rhs[own .=== nothing], known)
     parts = Pair{Symbol, Any}[]
-    fixed === nothing || push!(parts, :fixed => fixed)
+    coef === nothing || push!(parts, :coef => coef)
     for (name, part) in filter(!isnothing, own)
+        name in (:intercept, :coef) && throw(
+            ArgumentError(
+                "a term cannot be called `$name`, which is a parameter of " *
+                    "every formula. Rename the column"
+            )
+        )
         name in first.(parts) && throw(
             ArgumentError(
                 "two parts of the formula are called `$name`. Remove one, " *
@@ -197,14 +209,14 @@ function effects(
     terms = _centre(terms, centred, data)
     priors = _in_order(priors, terms)
     _asks_for(qr) && (terms = _rotate(terms, priors, data))
-    return _effects(
+    return _predictor(
         terms, inverse, formula, table, priors, by, centred, separate, qr
     )
 end
 
-function effects(E::Effects, table)
+function predictor(E::Predictor, table)
     (; formula, terms, priors, by, centred, separate, qr) = E.info
-    return _effects(
+    return _predictor(
         terms, E.inverse, formula, table, priors, by, centred, separate, qr
     )
 end
@@ -238,7 +250,7 @@ function _check_separate(separate, names)
         )
     )
     for name in keys(separate)
-        name === :fixed && _throw_inseparable(name)
+        name === :coef && _throw_inseparable(name)
     end
     return nothing
 end
@@ -268,8 +280,8 @@ function _centre(parts, group, data, rule)
                 "formula. A slope, as in `(x | $group)`, cannot be centred"
         )
     )
-    fixed = get(parts, :fixed, nothing)
-    fixed !== nothing && first(fixed.term.terms) isa InterceptTerm{true} ||
+    coef = get(parts, :coef, nothing)
+    coef !== nothing && first(coef.term.terms) isa InterceptTerm{true} ||
         throw(
         ArgumentError(
             "`centred = :$group` needs an intercept in the formula, as in " *
@@ -277,9 +289,9 @@ function _centre(parts, group, data, rule)
         )
     )
     which = _which(rule, part.levels, data[part.group], group)
-    (; term, levels, numeric) = fixed
+    (; term, levels, numeric) = coef
     return merge(
-        parts, (; fixed = Fixed(term, levels, numeric, true, nothing)),
+        parts, (; coef = Coefficients(term, levels, numeric, true, nothing)),
         NamedTuple{(group,)}((Centred(part, which),))
     )
 end
@@ -437,7 +449,7 @@ function _joined(data, (; columns)::Grouping)
 end
 
 # The name and the part of a term with parameters of its own, or `nothing` for
-# one that belongs to the fixed effects.
+# one that belongs to the coefficients.
 _own_term(t, data, known, separate) = nothing
 _own_term(t::FunctionTerm, data, known, separate) = _is_group(t) ?
     _groups(t, data, known, separate) :
@@ -471,8 +483,8 @@ _argument(t::Term) = t.sym
 _argument(t::ConstantTerm) = t.n
 _argument(t) = t
 
-# The fixed effects, or `nothing` for a formula with none.
-function _fixed(plain, known)
+# The intercept and slopes, or `nothing` for a formula with neither.
+function _coefficients(plain, known)
     isempty(plain) && push!(plain, ConstantTerm(1))
     foreach(_check_interaction, plain)
     foreach(t -> _check_arithmetic(t, known), plain)
@@ -496,8 +508,8 @@ function _fixed(plain, known)
     term = apply_schema(
         zero_left, schema(Term.(columns), source, hints), StatisticalModel
     ).rhs
-    fixed = Fixed(term, levels, numeric)
-    return isempty(labels(fixed)) ? nothing : fixed
+    coef = Coefficients(term, levels, numeric)
+    return isempty(labels(coef)) ? nothing : coef
 end
 
 function _several(levels, column)
@@ -663,11 +675,11 @@ between 0 and 1, from LogExpFunctions.jl.
 # Examples
 
 ```jldoctest
-using ComposableFormulas: effects, logit
+using ComposableFormulas: predictor, logit
 using StatsModels
 
-p = effects(@formula(logit(p) ~ 1), [(; age = :child)])
-p((; fixed = [logit(0.25)]))
+p = predictor(@formula(logit(p) ~ 1), [(; age = :child)])
+p((; intercept = logit(0.25)))
 
 # output
 
@@ -691,12 +703,12 @@ The function is that of StatsAPI.jl, which other packages use too.
 # Examples
 
 ```jldoctest
-using ComposableFormulas: effects, offset
+using ComposableFormulas: predictor, offset
 using StatsModels
 
 table = [(; population = 1000), (; population = 5000)]
-cases = effects(@formula(log(cases) ~ 1 + offset(log(population))), table)
-round.(cases((; fixed = [log(0.01)])); digits = 2)
+cases = predictor(@formula(log(cases) ~ 1 + offset(log(population))), table)
+round.(cases((; intercept = log(0.01))); digits = 2)
 
 # output
 

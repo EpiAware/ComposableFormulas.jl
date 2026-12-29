@@ -15,13 +15,13 @@ struct Rotation
 end
 
 function _rotate(parts, priors, data)
-    fixed = get(parts, :fixed, nothing)
-    names = fixed === nothing ? String[] : labels(fixed)
-    columns = fixed === nothing ? Int[] : _covariates(fixed.term.terms)
-    is_free = _is_free(priors, length(names))
-    get(priors, :fixed, nothing) isa AbstractArray{<:Real} && throw(
+    all_coefs = get(parts, :coef, nothing)
+    names = all_coefs === nothing ? String[] : labels(all_coefs)
+    columns = all_coefs === nothing ? Int[] : _covariates(all_coefs.term.terms)
+    is_free = all_coefs === nothing ? Bool[] : _is_free(all_coefs, priors)
+    get(priors, :coef, nothing) isa AbstractArray{<:Real} && throw(
         ArgumentError(
-            "`qr` changes how `fixed` is estimated, and `priors` holds it " *
+            "`qr` changes how `coef` is estimated, and `priors` holds it " *
                 "at numbers. Leave out `qr`"
         )
     )
@@ -32,15 +32,16 @@ function _rotate(parts, priors, data)
                 "formula has $(length(columns)) to estimate. Leave it out"
         )
     )
-    numbers = at_rows(fixed, data)
+    numbers = at_rows(all_coefs, data)
     X = numbers.X[:, indexin(columns, numbers.columns)]
     has_intercept = first(names) == "(Intercept)" && first(is_free)
     rotation = _rotation(
         X, cumsum(is_free)[columns], names[columns], has_intercept
     )
-    (; term, levels, numeric, centred) = fixed
+    (; term, levels, numeric, centred) = all_coefs
     return merge(
-        parts, (; fixed = Fixed(term, levels, numeric, centred, rotation))
+        parts,
+        (; coef = Coefficients(term, levels, numeric, centred, rotation))
     )
 end
 
@@ -79,7 +80,7 @@ _is_covariate(t::InteractionTerm) = all(_is_covariate, t.terms)
 _is_covariate(t) =
     !(t isa Union{CategoricalTerm, ConstantTerm, InterceptTerm})
 
-# A rotation stands in `held` for `fixed`, with what a call needs of it.
+# A rotation stands in `held` for `coef`, with what a call needs of it.
 struct Rotated
     "The place of each number, after those that were turned."
     at::Vector{Int}
@@ -93,12 +94,12 @@ function Rotated((; columns, turn, has_average)::Rotation, n)
     return Rotated(at, columns, turn, has_average)
 end
 _read(p::Shape{1}, held::Rotated, x, i) = _read(p, nothing, x, i)
-_turn(held, fixed) = fixed
-_turn(held::Rotated, fixed) =
-    vcat(held.turn * fixed[held.columns], fixed)[held.at]
+_turn(held, coef) = coef
+_turn(held::Rotated, coef) =
+    vcat(held.turn * coef[held.columns], coef)[held.at]
 # What a fit works on, from the coefficients.
-function _turn_back(held::Rotated, fixed)
-    x = float(collect(fixed))
+function _turn_back(held::Rotated, coef)
+    x = float(collect(coef))
     x[held.columns] = held.turn \ x[held.columns]
     return x
 end

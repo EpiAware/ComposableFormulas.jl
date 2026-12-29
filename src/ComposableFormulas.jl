@@ -5,15 +5,15 @@ and other groups.
 # Examples
 
 ```jldoctest
-using ComposableFormulas: effects
+using ComposableFormulas: predictor
 using StatsModels
 
 people = [(; age, place) for place in (:n, :s) for age in (:child, :adult)]
-R = effects(@formula(log(R) ~ 1 + age + (1 | place)), people)
+R = predictor(@formula(log(R) ~ 1 + age + (1 | place)), people)
 
 # output
 
-effects(@formula(log(R) ~ 1 + age + (1 | place)), 4 rows)
+predictor(@formula(log(R) ~ 1 + age + (1 | place)), 4 rows)
 ```
 """
 module ComposableFormulas
@@ -40,10 +40,10 @@ using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS,
 include("docstrings.jl")
 
 # `logit` is the function of LogExpFunctions, for the left side of a formula.
-# `effects` is not exported, as Effects.jl exports the same name.
+# `predictor` is not exported, as Effects.jl exports the same name.
 export logit
 # `offset` is the function of StatsAPI, as other packages have it too.
-public effects, offset, Effects, priors, Parameter, read_term, parameters,
+public predictor, offset, Predictor, priors, Parameter, read_term, parameters,
     at_rows, row_effects, labels, model_priors
 
 include("terms.jl")
@@ -52,7 +52,7 @@ include("rotate.jl")
 include("parts.jl")
 include("hold.jl")
 include("arrange.jl")
-include("effects.jl")
+include("predictor.jl")
 include("pooled.jl")
 include("formula.jl")
 include("priors.jl")

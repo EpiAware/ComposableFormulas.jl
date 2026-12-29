@@ -40,6 +40,7 @@ Other terms can come from any package, as in [Add a term from your own package](
 
 - The left side names the number that the formula gives, not a column of data, and its function is the link.
 - Data and weights go in the likelihood, as in [Fitting a formula](@ref fitting).
-- Priors go in `priors`, by the name of the parameter, as in `priors = (; fixed = Normal(0, 0.5))`.
-- `set_prior("constant(0)", coef = "x")` is `priors = (; fixed = ["x" => 0])`.
-- `coefnames` says what each parameter is.
+- Priors go in `priors`, by the name of the parameter, as in `priors = (; coef = Normal(0, 0.5))`.
+- `intercept` is where every covariate is 0, and not at their average as for `class = Intercept`, so its prior is for that.
+- `set_prior("constant(0)", coef = "x")` is `priors = (; coef = ["x" => 0])`.
+- `coefnames` says what each coefficient is.

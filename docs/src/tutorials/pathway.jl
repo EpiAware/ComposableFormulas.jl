@@ -8,9 +8,9 @@
 # using Pkg
 # Pkg.add([
 #     PackageSpec(url = "https://github.com/EpiAware/ComposableFormulas.jl"),
-#     PackageSpec(url = "https://github.com/EpiAware/DistributionsInference.jl", rev = "0adf69a711"),
-#     PackageSpec(url = "https://github.com/EpiAware/ComposedDistributions.jl", rev = "b7e1e9c8cf"),
-#     PackageSpec(url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "50dd8aceae"),
+#     PackageSpec(url = "https://github.com/EpiAware/DistributionsInference.jl", rev = "0adf69a7111f84beac9fb0e7a3e042b51efdd9e6"),
+#     PackageSpec(url = "https://github.com/EpiAware/ComposedDistributions.jl", rev = "b7e1e9c8cfa4c7c169b2227028089cbf1849c1b1"),
+#     PackageSpec(url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "50dd8aceaec2e9a1fd80be0920699bbb970940a7"),
 # ])
 # Pkg.add([
 #     "StatsModels", "Distributions", "DataFramesMeta", "AlgebraOfGraphics",
@@ -23,7 +23,7 @@
 # The delay from onset to admission depends on age and place, and the risk of death on age.
 # Each has a formula of its own, for the same table with a row for each patient.
 
-using ComposableFormulas: effects, logit
+using ComposableFormulas: predictor, logit
 using StatsModels, Distributions, ComposedDistributions
 using DataFramesMeta, AlgebraOfGraphics, CairoMakie
 using StableRNGs: StableRNG
@@ -34,8 +34,8 @@ patients = DataFrame(
             for age in ["Child", "Adult", "Old"]
     ]
 )
-delay = effects(@formula(mu ~ 1 + age + place), patients)
-risk = effects(@formula(logit(p) ~ 1 + age), patients);
+delay = predictor(@formula(mu ~ 1 + age + place), patients)
+risk = predictor(@formula(logit(p) ~ 1 + age), patients);
 
 # ## A pathway for each patient
 #
@@ -48,8 +48,8 @@ pathway(mu, p) = sequential(
         :death => (Gamma(2.0, 4.0), p), :discharge => Gamma(3.0, 3.0)
     )
 )
-θ_delay = (; fixed = [0.7, 0.3, 0.7, 0.6])
-θ_risk = (; fixed = [-3.0, 1.0, 2.5])
+θ_delay = (intercept = 0.7, coef = [0.3, 0.7, 0.6])
+θ_risk = (intercept = -3.0, coef = [1.0, 2.5])
 pathways = pathway.(delay(θ_delay), risk(θ_risk));
 
 # A draw from each pathway is the record of one patient.
@@ -84,9 +84,9 @@ draw(
 using InferenceAdapters: from_inference, to_parameters, to_wren
 using Wren, ForwardDiff
 
-risk = effects(
+risk = predictor(
     @formula(logit(p) ~ 1 + age), patients;
-    priors = (; fixed = [Normal(-3, 1), Normal(0, 2), Normal(0, 2)])
+    priors = (; intercept = Normal(-3, 1), coef = Normal(0, 2))
 )
 
 @wren function hospital(delays, risks, records)
@@ -104,11 +104,11 @@ chain = Wren.nuts(
 # Here are the effects from both, as 90% intervals, with crosses at the values that drew the records.
 
 function compared(E, θ, prefix)
-    fixed = reduce(hcat, to_parameters(E, chain; prefix).fixed)
+    coef = reduce(hcat, to_parameters(E, chain; prefix).coef)
     return DataFrame(
-        name = coefnames(E).fixed, truth = θ.fixed,
-        lower = quantile.(eachrow(fixed), 0.05),
-        upper = quantile.(eachrow(fixed), 0.95), on = "$prefix"
+        name = coefnames(E).coef, truth = θ.coef,
+        lower = quantile.(eachrow(coef), 0.05),
+        upper = quantile.(eachrow(coef), 0.95), on = "$prefix"
     )
 end
 estimates = vcat(

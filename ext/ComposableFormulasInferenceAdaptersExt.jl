@@ -1,13 +1,14 @@
 @doc raw"""
 Lets InferenceAdapters.jl fit a formula: `to_logdensity`, `to_wren` and
-`to_turing` take effects in place of a distribution, and the likelihood
+`to_turing` take a predictor in place of a distribution, and the likelihood
 receives the number for each row.
 """
 module ComposableFormulasInferenceAdaptersExt
 
-using ComposableFormulas: AroundIntercept, Effects, ForEach, Mixed, Parameter,
-    PartlyHeld, Rotated, _centred_logprior, _drawn_in, _filled, _is_centred,
-    _meaning, _priors_given, _turn_back, _unflatten, coefnames
+using ComposableFormulas: AroundIntercept, ForEach, Mixed, Parameter,
+    PartlyHeld, Predictor, Rotated, _centred_logprior, _drawn_in, _evaluate,
+    _filled, _is_centred, _meaning, _priors_given, _to_public,
+    _turn_back, _unflatten, coefnames
 using Distributions: Distribution, Normal, UnivariateDistribution, insupport,
     logpdf, mean, median, product_distribution
 using LinearAlgebra: logabsdet
@@ -17,14 +18,17 @@ import InferenceAdapters: estimated_rows, extra_logprior,
 
 # A fit works on the parameters, other than for a group that is centred in part
 # and the covariates of `qr`.
-parameter_rows(E::Effects) =
-    mapreduce(row -> _worked_on(E, row), vcat, _parameters(E))
+function parameter_rows(E::Predictor)
+    rows = _parameters(E)
+    _is_rotated(E) && (rows = _rotated(E, rows))
+    return mapreduce(row -> _worked_on(E, row), vcat, rows)
+end
 _parameters(E) = _rows(
     (), _priors_given(E), E.info.parameters, _meaning(E.info.terms)
 )
 
 # A row with no prior of its own is estimated if `extra_logprior` has one.
-function estimated_rows(E::Effects)
+function estimated_rows(E::Predictor)
     free = _free(E)
     return filter(parameter_rows(E)) do row
         row.prior !== nothing || row.name in free
@@ -32,7 +36,7 @@ function estimated_rows(E::Effects)
 end
 # A likelihood alone cannot place the effects of a group or the steps of a
 # series. The coefficients can do without their priors.
-function model_priors(E::Effects)
+function model_priors(E::Predictor)
     drawn = [Symbol(join(path, ".")) for path in _drawn_in(E.info.terms)]
     if _has_free_level(E)
         group = _centred_group(E)
@@ -44,7 +48,7 @@ function model_priors(E::Effects)
 end
 function _free(E)
     level = _has_free_level(E) ? (_level_name(E, _centred_group(E)),) : ()
-    return _is_rotated(E) ? (:fixed_rotated, level...) : level
+    return _is_rotated(E) ? (:coef_rotated, level...) : level
 end
 function _has_free_level(E)
     group = _centred_group(E)
@@ -55,18 +59,29 @@ _level_name(E, group) =
 _centred_group(E) = _is_centred(E) ? _group_name(E.info.centred) : nothing
 _group_name(group::Symbol) = group
 _group_name(::NamedTuple{K}) where {K} = only(K)
-_rotation(E) = haskey(E.held, :fixed) ? _rotation_in(E.held.fixed) : nothing
+_rotation(E) = haskey(E.held, :coef) ? _rotation_in(E.held.coef) : nothing
 _rotation_in(held) = nothing
 _rotation_in(held::Rotated) = held
 _rotation_in(held::PartlyHeld) = held.turned
 _is_rotated(E) = _rotation(E) !== nothing
 _has_average(E) = _is_rotated(E) && _rotation(E).has_average
-_is_partly_held(E) = haskey(E.held, :fixed) && E.held.fixed isa PartlyHeld
+# Whether some slopes are held and others are not.
+function _is_partly_held(E)
+    haskey(E.held, :coef) && E.held.coef isa PartlyHeld || return false
+    return _is_mix(_is_free_slope(E))
+end
+_is_mix(is_free) = any(is_free) && !all(is_free)
+# Of the slopes, those that a fit estimates.
+_is_free_slope(E) = _is_free_slope(E.held.coef, E)
+_is_free_slope(held, E) = fill(true, length(coefnames(E).coef))
+_is_free_slope(held::PartlyHeld, E) =
+    held.at[(1 + _has_intercept(E)):end] .> 1
+_has_intercept(E) = haskey(E.parameters, :intercept)
 _is_mixed(E) =
     _is_centred(E) && E.held[_centred_group(E)].level isa Mixed
 
 function _worked_on(E, row)
-    row.name === :fixed && return [_worked_on(E, row, E.held.fixed)]
+    row.name === :coef && _is_partly_held(E) && return [_estimated(E, row)]
     group = _centred_group(E)
     row.name === Symbol(group, ".level") || return [row]
     held = E.held[group].level
@@ -89,31 +104,45 @@ function _split(mixed, group, row)
     return [(; row..., value = zeros(n), labels), z]
 end
 
-# For `fixed`, the coefficients that are estimated, and turned for `qr`. The
-# prior of those stays on the coefficients, and `extra_logprior` adds it.
-_worked_on(E, row, held) = row
-function _worked_on(E, row, held::Union{PartlyHeld, Rotated})
-    given, names = _estimated_priors(E, held), coefnames(E).fixed
-    value = _centre(given)
-    _is_rotated(E) || return (;
-        row..., name = :fixed_estimated, value, prior = _joint(given),
-        labels = _estimated(held, row.labels),
-    )
-    _check_no_limits(given, _estimated(held, names))
-    value = _turn_back(_rotation(E), value)
+# The slopes that are estimated, where others are held.
+function _estimated(E, row)
+    is_free = _is_free_slope(E)
+    given = _estimated_priors(E, is_free)
     return (;
-        row..., name = :fixed_rotated, value, prior = nothing, labels = nothing,
+        row..., name = :coef_estimated, value = _centre(given),
+        prior = _joint(given), labels = row.labels[is_free],
     )
 end
 # If the others were all left to the default, it is one prior for them all.
-_estimated_priors(E, held) = _priors_given(E).fixed
-function _estimated_priors(E, held::PartlyHeld)
-    each = _estimated(held, _filled(_priors_given(E).fixed))
-    is_default = all(g -> g isa Union{Nothing, Real}, E.info.priors.fixed)
+function _estimated_priors(E, is_free)
+    given = _priors_given(E).coef
+    all(is_free) && return given
+    each = map(identity, _filled(given)[is_free])
+    is_default = all(g -> g isa Union{Nothing, Real}, E.info.priors.coef)
     return is_default ? ForEach(first(each), size(each)) : each
 end
-_estimated(held, x) = x
-_estimated(held::PartlyHeld, x) = map(identity, x[held.at .> 1])
+
+# For `qr`, one row in place of the intercept and slopes that are estimated. The
+# prior of those stays on the coefficients, and `extra_logprior` adds it.
+function _rotated(E, rows)
+    given = _estimated_priors(E, _is_free_slope(E))
+    _check_no_limits(given, coefnames(E).coef[_is_free_slope(E)])
+    value = _centre(given)
+    if _estimates_intercept(E)
+        prior = _priors_given(E).intercept
+        _check_no_limits(ForEach(prior, (1,)), ["intercept"])
+        value = [_centre(prior); value]
+    end
+    row = (;
+        name = :coef_rotated, value = _turn_back(_rotation(E), value),
+        prior = nothing, support = (-Inf, Inf), labels = nothing,
+    )
+    own = (:coef, (_estimates_intercept(E) ? (:intercept,) : ())...)
+    return [row; filter(r -> !(r.name in own), rows)]
+end
+_estimates_intercept(E) =
+    _has_intercept(E) && _priors_given(E).intercept isa Distribution
+
 function _check_no_limits(priors::AbstractArray, names)
     i = findfirst(d -> isfinite(minimum(d)) || isfinite(maximum(d)), priors)
     return i === nothing || _throw_limits(" for `$(names[i])`")
@@ -124,40 +153,59 @@ _check_no_limits(prior, names) =
     _throw_limits("")
 _throw_limits(which) = throw(
     ArgumentError(
-        "`qr` needs priors for `fixed` without limits, and the one$which has " *
+        "`qr` needs priors for `coef` without limits, and the one$which has " *
             "some. Use one without, or leave out `qr`"
     )
 )
 
-# The prior of the coefficients, and what the change to `fixed_rotated` adds to
-# the log density.
-extra_prior_state(E::Effects) = _is_rotated(E) ? (;
-        prior = _joint(_estimated_priors(E, E.held.fixed)),
+# The priors of the coefficients, which of them each is for, and what the change
+# to `coef_rotated` adds to the log density.
+function extra_prior_state(E::Predictor)
+    _is_rotated(E) || return nothing
+    is_free = _is_free_slope(E)
+    return (;
+        intercept = _estimates_intercept(E) ? _priors_given(E).intercept :
+            nothing,
+        slopes = _joint(_estimated_priors(E, is_free)),
+        # `nothing` for all of them, as reading the places takes time.
+        at = all(is_free) ? nothing :
+            _has_intercept(E) .+ findall(is_free),
         change = first(logabsdet(_rotation(E).turn)),
-    ) : nothing
-function extra_logprior(E::Effects, values, x, state)
+    )
+end
+function extra_logprior(E::Predictor, values, x, state)
     state === nothing && !_is_centred(E) && return 0.0
     θ = _unflatten(E, x)
-    return _centred_logprior(E, θ) + _fixed_logprior(state, E.held.fixed, θ)
+    return _centred_logprior(E, θ) + _coef_logprior(E, state, θ)
 end
-_fixed_logprior(::Nothing, held, θ) = 0.0
-_fixed_logprior((; prior, change), held, θ) =
-    _sum_logpdf(prior, _estimated(held, θ.fixed)) + change
-_sum_logpdf(prior, β) = logpdf(prior, β)
-_sum_logpdf(prior::UnivariateDistribution, β) = sum(b -> logpdf(prior, b), β)
+_coef_logprior(E, ::Nothing, θ) = 0.0
+function _coef_logprior(E, (; intercept, slopes, at, change), θ)
+    β = θ.coef
+    s = _intercept_logpdf(intercept, β) + change
+    at = at === nothing ? ((1 + _has_intercept(E)):length(β)) : at
+    slopes isa UnivariateDistribution || return s + logpdf(slopes, β[at])
+    # One running sum in this function, as Enzyme is slower with a call to
+    # another for each prior.
+    for i in at
+        s += logpdf(slopes, β[i])
+    end
+    return s
+end
+_intercept_logpdf(::Nothing, β) = zero(eltype(β))
+_intercept_logpdf(prior, β) = logpdf(prior, first(β))
 
 # The parameters, whatever the fit worked on.
-function reported_parameters(E::Effects, draws)
+function reported_parameters(E::Predictor, draws)
     _is_mixed(E) || _is_rotated(E) || _is_partly_held(E) || return draws
     each = map(eachindex(first(draws))) do i
         x = reduce(vcat, vec(collect(values[i])) for values in draws)
-        _by_name((), _unflatten(E, x))
+        _by_name((), _to_public(E, _unflatten(E, x)))
     end
     level = _has_free_level(E) ? Symbol(_centred_group(E), ".level") : nothing
     names = [
         row.name for row in _parameters(E)
             if row.prior !== nothing || row.name === level ||
-            row.name === :fixed && _is_partly_held(E)
+            row.name === :coef && _is_partly_held(E)
     ]
     return NamedTuple{Tuple(names)}(
         Tuple([draw[name] for draw in each] for name in names)
@@ -169,7 +217,7 @@ _by_name(name, θ::NamedTuple) =
 
 # The law of a fit is over what the fit worked on. With these there are numbers
 # without a prior of their own, which `with_priors` could not replace.
-function to_parameter_distribution(E::Effects, chain; kwargs...)
+function to_parameter_distribution(E::Predictor, chain; kwargs...)
     option = _is_rotated(E) ? "`qr`" :
         _is_mixed(E) ? "a group that is centred in part" : nothing
     option === nothing || throw(
@@ -212,6 +260,7 @@ _centre(value) = value
 _value(prior, p) = _centre(prior)
 _value(::Nothing, p::Parameter{1, AroundIntercept}) = zeros(p.size)
 
-reconstruct_rows(E::Effects, x::AbstractVector) = E(_unflatten(E, x))
+reconstruct_rows(E::Predictor, x::AbstractVector) =
+    _evaluate(E, _unflatten(E, x))
 
 end

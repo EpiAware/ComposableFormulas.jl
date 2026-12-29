@@ -21,7 +21,7 @@ function EnzymeRules.forward(
             "Enzyme has taken a parameter that is not being estimated for " *
                 "its own derivative, so the gradient would be wrong. This " *
                 "happens to a global variable among the parameters. Make it " *
-                "`const`, or hold it fixed with `priors` in `effects`. A " *
+                "`const`, or hold it fixed with `priors` in `predictor`. A " *
                 "`σ` that is `exp` of a sum of every estimated number looks " *
                 "the same, and is refused too"
         )

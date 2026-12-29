@@ -1,6 +1,6 @@
 # A random walk, written as another package would.
 @testsnippet Walks begin
-    using ComposableFormulas: ComposableFormulas, Parameter, effects
+    using ComposableFormulas: ComposableFormulas, Parameter, predictor
     using Distributions, StatsModels
 
     struct Walk
@@ -49,25 +49,25 @@ end
 
 @testitem "a term of another package works in a formula" setup = [Walks] begin
     trend = Walk(2.0)
-    R = effects(@formula(log(R) ~ 1 + trend(day)), table)
-    θ = (fixed = [0.3], trend = (σ = 0.4, share = 0.5, z = z[1:1, :]))
+    R = predictor(@formula(log(R) ~ 1 + trend(day)), table)
+    θ = (intercept = 0.3, trend = (σ = 0.4, share = 0.5, z = z[1:1, :]))
     walk = exp.(0.3 .+ cumsum(0.4 .* z[1, :]))
     @test (@inferred R(θ)) ≈ repeat(walk; inner = 2)
     @test sprint(show, R) ==
-        "effects(@formula(log(R) ~ 1 + trend(day)), 8 rows)"
+        "predictor(@formula(log(R) ~ 1 + trend(day)), 8 rows)"
     @test coefnames(R) ==
-        (fixed = ["(Intercept)"], trend = [:σ, :share, :z])
+        (; trend = [:σ, :share, :z])
 
     # One for each place, as an array, and at other rows.
-    R = effects(
+    R = predictor(
         @formula(mu ~ 0 + (trend(day) | place)), table; by = (:place, :day)
     )
     θ = (; trend_place = (; σ = 0.4, share = 0.5, z))
     @test R(θ) ≈ cumsum(0.4 .* z; dims = 2)
-    @test effects(R, (place = :s, day = 3))(θ) ≈ 0.4 * 0.9
-    @test_throws "no day 9, in row 1" effects(R, (place = :s, day = 9))
+    @test predictor(R, (place = :s, day = 3))(θ) ≈ 0.4 * 0.9
+    @test_throws "no day 9, in row 1" predictor(R, (place = :s, day = 9))
     # Days to come are part of it when `levels` has them.
-    seen = effects(
+    seen = predictor(
         @formula(mu ~ 0 + (trend(day) | place)), table[1:4]; levels = table
     )
     @test seen(θ) ≈ vec(R(θ))[1:4]
@@ -77,17 +77,17 @@ end
     # Inside a function, with settings of its own.
     function build(scale)
         own = Walk(scale)
-        return effects(@formula(mu ~ 0 + own(day)), table)
+        return predictor(@formula(mu ~ 0 + own(day)), table)
     end
     θ = (; own = (σ = 0.4, share = 0.5, z = z[1:1, :]))
     @test build(3.0)(θ) ≈ 3 .* build(1.0)(θ)
-    # An ordinary function of a column stays a fixed effect.
-    R = effects(@formula(mu ~ 0 + sqrt(day)), table)
-    @test R((; fixed = [2.0]))[end] == 4.0
+    # An ordinary function of a column stays a coefficient.
+    R = predictor(@formula(mu ~ 0 + sqrt(day)), table)
+    @test R((; coef = [2.0]))[end] == 4.0
 end
 
 @testitem "a term can tell the table from `levels`" begin
-    using ComposableFormulas: ComposableFormulas, Parameter, effects
+    using ComposableFormulas: ComposableFormulas, Parameter, predictor
     using StatsModels
 
     # A slope from the average of the days in the table.
@@ -110,14 +110,14 @@ end
 
     line = Centred()
     days(n) = [(; day, place = :n) for day in 1:n]
-    R = effects(@formula(mu ~ 0 + line(day)), days(3); levels = days(5))
+    R = predictor(@formula(mu ~ 0 + line(day)), days(3); levels = days(5))
     θ = (; line = (; slope = 2.0))
     @test R(θ) == [-2.0, 0.0, 2.0]
-    @test effects(R, days(5))(θ) == [-2.0, 0.0, 2.0, 4.0, 6.0]
+    @test predictor(R, days(5))(θ) == [-2.0, 0.0, 2.0, 4.0, 6.0]
     @test R.info.terms.line.last == 5
-    alone = effects(@formula(mu ~ 0 + line(day)), days(3))
+    alone = predictor(@formula(mu ~ 0 + line(day)), days(3))
     @test alone.info.terms.line.last == 3
-    each = effects(
+    each = predictor(
         @formula(mu ~ 0 + (line(day) | place)), days(3); levels = days(5)
     )
     @test each.info.terms.line_place == CentredTerm(:place, 6.0, 5)
@@ -130,17 +130,17 @@ end
 
     trend = Walk(1.0)
     f = @formula(mu ~ 1 + (trend(day) | place))
-    R = effects(f, table; by = (:place, :day))
+    R = predictor(f, table; by = (:place, :day))
     @test priors(R).trend_place == (
         σ = Exponential(0.1), share = Uniform(0, 1),
         z = fill(Normal(0, 1), 2, 4),
     )
     @test [(r.name, r.support) for r in parameter_rows(R)] == [
-        (:fixed, (-Inf, Inf)), (Symbol("trend_place.σ"), (0.0, Inf)),
+        (:intercept, (-Inf, Inf)), (Symbol("trend_place.σ"), (0.0, Inf)),
         (Symbol("trend_place.share"), (0.0, 1.0)),
         (Symbol("trend_place.z"), (-Inf, Inf)),
     ]
-    θ = (fixed = [0.3], trend_place = (; σ = 0.2, share = 0.7, z))
+    θ = (intercept = 0.3, trend_place = (; σ = 0.2, share = 0.7, z))
     x = vcat(0.3, 0.2, 0.7, vec(z))
     @test (@inferred reconstruct_rows(R, x)) == R(θ)
     y = R(θ) .+ 0.1
@@ -149,7 +149,7 @@ end
         sum(logpdf.(Normal(), z)) + score(R(θ), y)
     @test logdensity(to_logdensity(R, y; loglik = score), x) ≈ byhand
 
-    held = effects(
+    held = predictor(
         f, table; by = (:place, :day),
         priors = (; trend_place = (; share = 0.7, z))
     )
@@ -161,7 +161,7 @@ end
 
     trend = Walk(1.0)
     f = @formula(mu ~ 0 + trend(day))
-    R = effects(f, table)
+    R = predictor(f, table)
     @test_throws "share = 1 number, z = [1 × 4 numbers])" R(
         (; walk = 1)
     )
@@ -174,21 +174,21 @@ end
         (; trend = (; good..., σ = [1.0]))
     )
     @test_throws "`trend.share` cannot go below 0 or above 1" priors(
-        effects(f, table; priors = (; trend = (; share = Normal())))
+        predictor(f, table; priors = (; trend = (; share = Normal())))
     )
-    @test_throws "`(trend(day) | group)`" effects(
+    @test_throws "`(trend(day) | group)`" predictor(
         @formula(mu ~ place & trend(day)), table
     )
     struct Alone end
     ComposableFormulas.read_term(::Alone, columns, data, known) = columns
     alone = Alone()
-    @test_throws "cannot have one for each `place`" effects(
+    @test_throws "cannot have one for each `place`" predictor(
         @formula(mu ~ (alone(day) | place)), table
     )
-    @test_throws "needs `1` or the name of one column" effects(
+    @test_throws "needs `1` or the name of one column" predictor(
         @formula(mu ~ (sqrt(day) | place)), table
     )
-    @test_throws "called `trend`" effects(
+    @test_throws "called `trend`" predictor(
         @formula(mu ~ trend(day) + trend(week)),
         [(; day, week = day) for day in 1:4]
     )
@@ -223,18 +223,18 @@ end
 
     noise = Noise()
     f = @formula(mu ~ 0 + (noise(day) | place))
-    @test effects(f, table)((; noise_place = (; σ = 2.0))) == fill(2.0, 8)
+    @test predictor(f, table)((; noise_place = (; σ = 2.0))) == fill(2.0, 8)
     for name in (:σ, (:σ,))
-        E = effects(f, table; separate = (; noise_place = name))
+        E = predictor(f, table; separate = (; noise_place = name))
         θ = (; noise_place = (; σ = [1.0, 3.0]))
         @test E(θ) == repeat([1.0, 3.0], 4)
-        @test effects(E, table[2])(θ) == 3.0
+        @test predictor(E, table[2])(θ) == 3.0
         @test length(priors(E).noise_place.σ) == 2
     end
-    E = effects(f, table; separate = (; noise_place = :σ))
+    E = predictor(f, table; separate = (; noise_place = :σ))
     @test endswith(sprint(show, E), "; separate = (; noise_place = :σ))")
 
-    given(f, separate) = effects(f, table; separate)
+    given(f, separate) = predictor(f, table; separate)
     trend = Walk(1.0)
     walks = @formula(mu ~ 1 + (trend(day) | place))
     @test_throws "only `σ`" given(f, (; noise_place = :z))
@@ -246,14 +246,14 @@ end
     @test_throws "`place` cannot have" given(
         @formula(mu ~ 1 + (1 | place)), (; place = :σ)
     )
-    @test_throws "`fixed` cannot have" given(walks, (; fixed = :σ))
+    @test_throws "`coef` cannot have" given(walks, (; coef = :σ))
     for wrong in (:σ, (; trend_place = ()), (; trend_place = "σ"))
         @test_throws "`separate = (; trend_place = :σ)`" given(walks, wrong)
     end
 end
 
 @testsnippet OwnWalks begin
-    using ComposableFormulas: ComposableFormulas, Parameter, effects, priors
+    using ComposableFormulas: ComposableFormulas, Parameter, predictor, priors
     using Distributions, StatsModels
 
     # A walk for each group, with one `σ` or one each.
@@ -309,13 +309,13 @@ end
     f = @formula(log(R) ~ 1 + (1 | place) + (walk(day) | place))
     inner = @formula(log(σ) ~ 1 + region + bend(size) + (1 | place))
     separate = (; walk_place = (; σ = inner))
-    E = effects(f, table; levels, separate)
+    E = predictor(f, table; levels, separate)
     u, v = [0.3, -0.2, 0.5, 0.1], [0.4, 0.1, -0.6, 0.2]
     θ = (
-        fixed = [0.2], place = (σ = 0.5, z = u),
+        intercept = 0.2, place = (σ = 0.5, z = u),
         walk_place = (;
             σ = (
-                fixed = [-1.0, 0.3], bend = (; height = 0.1),
+                intercept = -1.0, coef = [0.3], bend = (; height = 0.1),
                 place = (σ = 0.7, z = v),
             ), z,
         ),
@@ -332,29 +332,29 @@ end
     @test (@inferred E(θ)) ≈ by_hand(table)
     # Other rows need no columns of the inner formula.
     few = [(; r.place, r.day) for r in levels]
-    @test effects(E, few)(θ) ≈ by_hand(few)
-    @test coefnames(E).walk_place.σ.fixed == ["(Intercept)", "region: down"]
+    @test predictor(E, few)(θ) ≈ by_hand(few)
+    @test coefnames(E).walk_place.σ.coef == ["region: down"]
     @test endswith(
         sprint(show, E), "; separate = (; walk_place = (; σ = @formula(" *
             "log(σ) ~ 1 + region + bend(size) + (1 | place)))))"
     )
 
-    given = effects(
+    given = predictor(
         f, table; levels, separate,
-        priors = (; walk_place = (; σ = (; fixed = Normal(-2, 1))))
+        priors = (; walk_place = (; σ = (; intercept = Normal(-2, 1))))
     )
-    @test mean(priors(given).walk_place.σ.fixed[1]) == -2
+    @test priors(given).walk_place.σ.intercept == Normal(-2, 1)
     labels = Dict(
         row.name => row.labels for row in parameter_rows(E)
     )
-    @test labels[Symbol("walk_place.σ.fixed")] ==
-        ["(Intercept)", "region: down (against region: up)"]
+    @test labels[Symbol("walk_place.σ.coef")] ==
+        ["region: down (against region: up)"]
     @test labels[Symbol("walk_place.σ.place.z")] == places
-    @test_throws "a prior for `walk_place.σ.intercept`" effects(
+    @test_throws "a prior for `walk_place.σ.incept`" predictor(
         f, table; levels, separate,
-        priors = (; walk_place = (; σ = (; intercept = Normal())))
+        priors = (; walk_place = (; σ = (; incept = Normal())))
     )
-    @test_throws "priors for `walk_place.σ` are a named tuple" effects(
+    @test_throws "priors for `walk_place.σ` are a named tuple" predictor(
         f, table; levels, separate,
         priors = (; walk_place = (; σ = Exponential(1)))
     )
@@ -362,18 +362,18 @@ end
 
 @testitem "places can have a spread for each region" setup = [OwnWalks] begin
     separate = (; place = (; σ = @formula(log(σ) ~ 0 + region)))
-    E = effects(@formula(mu ~ 0 + (1 | place)), table; levels, separate)
+    E = predictor(@formula(mu ~ 0 + (1 | place)), table; levels, separate)
     u = [0.3, -0.2, 0.5, 0.1]
-    θ = (; place = (; σ = (; fixed = log.([0.5, 2.0])), z = u))
-    @test effects(E, levels[1:4])(θ) ≈ [0.5, 2.0, 0.5, 2.0] .* u
+    θ = (; place = (; σ = (; coef = log.([0.5, 2.0])), z = u))
+    @test predictor(E, levels[1:4])(θ) ≈ [0.5, 2.0, 0.5, 2.0] .* u
     @test coefnames(E).place ==
-        (z = places, σ = (; fixed = ["region: up", "region: down"]))
+        (z = places, σ = (; coef = ["region: up", "region: down"]))
 end
 
 @testitem "errors about formulas for parameters" setup = [OwnWalks] begin
     f = @formula(mu ~ 1 + (1 | place) + (walk(day) | place))
     given(formula; name = :walk_place, table = table, levels = levels) =
-        effects(
+        predictor(
         f, table; levels, separate = NamedTuple{(name,)}(((; σ = formula),))
     )
     @test_throws "Write `log(σ)` on the left" given(
@@ -391,11 +391,11 @@ end
     @test_throws "has an effect for each `place`" given(
         @formula(log(σ) ~ 0 + place); name = :place
     )
-    @test_throws "in both `centred` and `separate`" effects(
+    @test_throws "in both `centred` and `separate`" predictor(
         f, table; levels, centred = :place,
         separate = (; place = (; σ = @formula(log(σ) ~ 0 + region)))
     )
-    @test_throws "write a formula" effects(
+    @test_throws "write a formula" predictor(
         f, table; levels, separate = (; walk_place = (; σ = :σ))
     )
 
@@ -405,7 +405,7 @@ end
         ::Stubborn, columns, data, known, group; separate = ()
     ) = ComposableFormulas.read_term(walk, columns, data, known, group)
     stubborn = Stubborn()
-    @test_throws "not one number for each `place`" effects(
+    @test_throws "not one number for each `place`" predictor(
         @formula(mu ~ 1 + (stubborn(day) | place)), table; levels,
         separate = (;
             stubborn_place = (; σ = @formula(log(σ) ~ 1 + (1 | place))),
@@ -417,35 +417,37 @@ end
     # A column of ones takes the path through the matrix of covariates.
     ones_too = [(; row..., one = 1.0) for row in table]
     wide = [(; row..., one = 1.0) for row in levels]
-    fixed, v = [0.4], [0.4, 0.1, -0.6, 0.2]
-    build(f; keywords...) = effects(f, ones_too; levels = wide, keywords...)
+    intercept, v = 0.4, [0.4, 0.1, -0.6, 0.2]
+    build(f; keywords...) = predictor(f, ones_too; levels = wide, keywords...)
     alone = @formula(log(R) ~ 1 + (walk(day) | place))
     column = @formula(log(R) ~ 0 + one + (walk(day) | place))
     own = (; walk_place = :σ)
     one_size = (; walk_place = (; σ = @formula(log(σ) ~ 1)))
     pooled = (; walk_place = (; σ = @formula(log(σ) ~ 1 + (1 | place))))
     cases = (
-        (;) => 0.3, own => exp.(v), one_size => (; fixed = [0.2]),
-        pooled => (fixed = [0.2], place = (σ = 0.5, z = v)),
+        (;) => 0.3, own => exp.(v), one_size => (; intercept = 0.2),
+        pooled => (intercept = 0.2, place = (σ = 0.5, z = v)),
     )
     for (separate, σ) in cases, by in (nothing, (:place, :day))
-        θ = (; fixed, walk_place = (; σ, z))
+        θ = (; intercept, walk_place = (; σ, z))
         E = build(alone; separate, by)
-        @test (@inferred E(θ)) ≈ build(column; separate, by)(θ)
+        as_column = (; coef = [intercept], walk_place = (; σ, z))
+        @test (@inferred E(θ)) ≈ build(column; separate, by)(as_column)
     end
     # The formulas for `σ` by hand.
-    by_hand(σ) = build(alone; separate = own)((; fixed, walk_place = (; σ, z)))
+    by_hand(σ) =
+        build(alone; separate = own)((; intercept, walk_place = (; σ, z)))
     given(separate, σ) =
-        build(alone; separate)((; fixed, walk_place = (; σ, z)))
-    @test given(one_size, (; fixed = [0.2])) ≈ by_hand(fill(exp(0.2), 4))
+        build(alone; separate)((; intercept, walk_place = (; σ, z)))
+    @test given(one_size, (; intercept = 0.2)) ≈ by_hand(fill(exp(0.2), 4))
     @test given(pooled, last(last(cases))) ≈ by_hand(exp.(0.2 .+ 0.5 .* v))
 
     # A centred group holds the intercept, and the walk adds to it.
     f = @formula(log(R) ~ 1 + (1 | place) + (walk(day) | place))
     walk_place = (; σ = 0.3, z)
     @test build(f; centred = :place)(
-        (; fixed, place = (σ = 0.7, level = 0.4 .+ 0.7 .* v), walk_place)
-    ) ≈ build(f)((; fixed, place = (σ = 0.7, z = v), walk_place))
+        (; intercept, place = (σ = 0.7, level = 0.4 .+ 0.7 .* v), walk_place)
+    ) ≈ build(f)((; intercept, place = (σ = 0.7, z = v), walk_place))
 end
 
 @testitem "a series for each group, as a matrix" setup = [OwnWalks] begin
@@ -457,11 +459,11 @@ end
     daily = [(; group..., day) for day in 1:3 for group in groups]
     f = @formula(log(R) ~ 1 + age + (walk(day) | age & place))
     z = [sin(i + 2j) for i in 1:3, j in 1:3]
-    θ = (; fixed = [0.2, -0.4], walk_age_place = (; σ = 0.3, z))
+    θ = (; intercept = 0.2, coef = [-0.4], walk_age_place = (; σ = 0.3, z))
     exact = exp.(0.2 .- 0.4 .* [0, 1, 0] .+ 0.3 .* cumsum(z; dims = 2))
-    E = effects(f, daily; by = (groups, :day))
+    E = predictor(f, daily; by = (groups, :day))
     @test (@inferred E(θ)) ≈ exact
-    shuffled = effects(
+    shuffled = predictor(
         f, daily[[4, 9, 2, 7, 1, 5, 3, 8, 6]]; levels = daily,
         by = (groups, :day)
     )

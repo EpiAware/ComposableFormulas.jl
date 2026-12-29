@@ -1,8 +1,8 @@
 # Effects print as the call that builds them, on one line.
-function Base.show(io::IO, E::Effects)
+function Base.show(io::IO, E::Predictor)
     (; formula, rows, by, centred, separate, qr) = E.info
     unit = rows == 1 ? "row" : "rows"
-    print(io, "effects(@formula(", _text(formula), "), $rows $unit")
+    print(io, "predictor(@formula(", _text(formula), "), $rows $unit")
     options = String[]
     by === nothing || push!(options, "by = $(_by_text(by))")
     centred === nothing || push!(options, "centred = $(_centred_text(centred))")

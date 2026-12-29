@@ -1,6 +1,6 @@
 # A term in which some parameters differ between groups, each worked out by a
 # formula of its own with a row for each group. The term itself only sees the
-# numbers, one for each group, and the formulas are ordinary `Effects`.
+# numbers, one for each group, and the formulas are ordinary `Predictor`.
 struct Pooled
     part::Any
     formulas::NamedTuple
@@ -13,10 +13,27 @@ end
 parameters(p::Pooled) =
     merge(parameters(p.part), map(f -> f.info.parameters, p.formulas))
 at_rows(p::Pooled, data) = PooledNumbers(at_rows(p.part, data), p.formulas)
-function row_effects(p::PooledNumbers{<:Any, K}, θ) where {K}
-    each = map((f, x) -> f(x), values(p.formulas), values(NamedTuple{K}(θ)))
-    return row_effects(p.numbers, merge(θ, NamedTuple{K}(each)))
+function row_effects(p::PooledNumbers, θ)
+    each = map(_evaluate, values(p.formulas), _own(p, θ))
+    return row_effects(p.numbers, _with_own(p, θ, each))
 end
+# The parameters that have formulas.
+_own(::PooledNumbers{<:Any, K}, θ) where {K} = values(NamedTuple{K}(θ))
+_with_own(::PooledNumbers{<:Any, K}, θ, each) where {K} =
+    merge(θ, NamedTuple{K}(each))
+_join_part(p::PooledNumbers, θ) = _with_own(
+    p, θ, map(_join_ordered, values(p.formulas), _own(p, θ))
+)
+_join_ordered(E, θ) = _join(E, NamedTuple{keys(E.parameters)}(θ))
+_split_part(p::PooledNumbers, θ) =
+    _with_own(p, θ, map(_to_public, values(p.formulas), _own(p, θ)))
+_hold_part(p::Pooled, ps, given) = merge(
+    _held(ps, given), NamedTuple{keys(p.formulas)}(
+        map(keys(p.formulas), values(p.formulas)) do k, f
+            _hold(f.info.terms, f.info.parameters, _given(given, k))
+        end
+    )
+)
 _drawn(p::Pooled, name) = [
     _drawn(p.part, name);
     [
@@ -54,7 +71,7 @@ function _pooled(part, term, formulas, group, table, levels)
                     "`$(_column_name(group))`, so it cannot have a formula"
             )
         )
-        E = effects(formula, rows)
+        E = predictor(formula, rows)
         _check_link(E, p, path)
         return E
     end

@@ -1,5 +1,5 @@
 @testsnippet Fitting begin
-    using ComposableFormulas: effects, priors
+    using ComposableFormulas: predictor, priors
     using Distributions, InferenceAdapters, StatsModels
     using InferenceAdapters: from_inference, logdensity,
         reconstruct_rows, to_logdensity, to_parameters, to_turing, to_wren
@@ -9,9 +9,10 @@
     ]
     formula = @formula(logit(p) ~ 1 + age + (1 | place))
     truth = (
-        fixed = [-3.0, 1.0, 2.5],
+        intercept = -3.0, coef = [1.0, 2.5],
         place = (σ = 0.4, z = [-1.2, 0.3, 1.1, -0.2, 0.8, -0.9, 0.1, 0.4]),
     )
+    coefs = [truth.intercept; truth.coef]
     # Deaths among 500 cases in each row. A sampler can try a risk that rounds
     # to 1, which `Binomial` would refuse.
     died(p) = Binomial(500, p; check_args = false)
@@ -20,50 +21,57 @@ end
 
 @testitem "every parameter has a prior" setup = [Fitting] begin
     half = truncated(Normal(0, 0.5); lower = 0)
-    p = effects(formula, people)
+    p = predictor(formula, people)
     @test priors(p) == (
-        fixed = fill(Normal(0, 1), 3),
+        intercept = Normal(0, 1), coef = fill(Normal(0, 1), 2),
         place = (σ = half, z = fill(Normal(0, 1), 8)),
     )
-    given = [Normal(-3, 1), Normal(0, 2), Normal(0, 2)]
-    p = effects(
+    given = [Normal(0, 2), Normal(0, 3)]
+    p = predictor(
         formula, people;
-        priors = (fixed = given, place = (; σ = Exponential(0.2)))
+        priors = (
+            intercept = Normal(-3, 1), coef = given,
+            place = (; σ = Exponential(0.2)),
+        )
     )
-    @test priors(p).fixed == given
+    @test priors(p).intercept == Normal(-3, 1)
+    @test priors(p).coef == given
     @test priors(p).place == (σ = Exponential(0.2), z = fill(Normal(0, 1), 8))
     # The same effects for other rows keep their priors.
-    @test priors(effects(p, people[1:2])) == priors(p)
-    p = effects(formula, people; priors = (; fixed = Normal(0, 2)))
-    @test priors(p).fixed == fill(Normal(0, 2), 3)
+    @test priors(predictor(p, people[1:2])) == priors(p)
+    p = predictor(formula, people; priors = (; coef = Normal(0, 2)))
+    @test priors(p).intercept == Normal(0, 1)
+    @test priors(p).coef == fill(Normal(0, 2), 2)
 end
 
 @testitem "the log density is the priors and the likelihood" setup =
     [Fitting] begin
-    p = effects(formula, people)
+    p = predictor(formula, people)
     deaths = [3i for i in 1:24]
-    x = vcat(truth.fixed, truth.place.σ, truth.place.z)
+    x = vcat(coefs, truth.place.σ, truth.place.z)
     @test (@inferred reconstruct_rows(p, x)) == p(truth)
     @test [row.name for row in parameter_rows(p)] ==
-        [:fixed, Symbol("place.σ"), Symbol("place.z")]
+        [:intercept, :coef, Symbol("place.σ"), Symbol("place.z")]
     problem = to_logdensity(p, deaths; loglik = score)
     # Twice the normal density above 0 is half of a normal.
-    byhand = sum(logpdf.(Normal(), truth.fixed)) +
+    byhand = sum(logpdf.(Normal(), coefs)) +
         log(2) + logpdf(Normal(0, 0.5), truth.place.σ) +
         sum(logpdf.(Normal(), truth.place.z)) + score(p(truth), deaths)
     @test logdensity(problem, x) ≈ byhand rtol = 1.0e-10
 end
 
 @testitem "a number holds a parameter fixed" setup = [Fitting] begin
-    (; fixed, place) = truth
-    x = (fixed = fixed, σ = place.σ, z = place.z)
+    (; intercept, coef, place) = truth
+    x = (; coefs, place.σ, place.z)
     for (given, free) in (
-            (; place = (; σ = place.σ)) => vcat(x.fixed, x.z),
-            (; place = (; z = place.z)) => vcat(x.fixed, x.σ),
-            (; fixed) => vcat(x.σ, x.z),
-            (fixed = [-3, 1, 2.5], place = (; σ = place.σ)) => x.z,
+            (; place = (; σ = place.σ)) => vcat(x.coefs, x.z),
+            (; place = (; z = place.z)) => vcat(x.coefs, x.σ),
+            (; intercept) => vcat(coef, x.σ, x.z),
+            (; coef) => vcat(intercept, x.σ, x.z),
+            (; intercept, coef) => vcat(x.σ, x.z),
+            (intercept = -3, coef = [1, 2.5], place = (; σ = place.σ)) => x.z,
         )
-        p = effects(formula, people; priors = given)
+        p = predictor(formula, people; priors = given)
         @test (@inferred reconstruct_rows(p, free)) == p(truth)
         estimated = InferenceAdapters.estimated_rows(p)
         @test sum(row -> length(row.value), estimated) == length(free)
@@ -73,17 +81,17 @@ end
 @testitem "a fit recovers the effects" setup = [Fitting] begin
     using ForwardDiff, StableRNGs, Wren
 
-    p = effects(formula, repeat(people, 4))
+    p = predictor(formula, repeat(people, 4))
     deaths = rand.(StableRNG(1), Binomial.(500, p(truth)))
     chain = Wren.nuts(
         StableRNG(2), to_wren(p, deaths; loglik = score), 500, 1;
         adtype = Wren.AutoForwardDiff(), progress = false
     )
     draws = to_parameters(p, chain)
-    ages = reduce(hcat, draws.fixed)[2:3, :]
-    @test vec(mean(ages; dims = 2)) ≈ truth.fixed[2:3] atol = 0.15
+    ages = reduce(hcat, draws.coef)
+    @test vec(mean(ages; dims = 2)) ≈ truth.coef atol = 0.15
     # The chain also gives the risk in other rows, here one for each group.
-    groups = effects(p, people)
+    groups = predictor(p, people)
     risk = mean(from_inference(groups, chain; each = true))
     @test risk ≈ groups(truth) rtol = 0.1
 end
@@ -93,11 +101,11 @@ end
     using FlexiChains: FlexiChain
     using Turing: DynamicPPL, NUTS, Turing, VarName, sample
 
-    p = effects(formula, people)
+    p = predictor(formula, people)
     deaths = [3i for i in 1:24]
     problem = to_logdensity(p, deaths; loglik = score)
     model = to_turing(p, deaths; loglik = score)
-    x = vcat(truth.fixed, truth.place.σ, truth.place.z)
+    x = vcat(coefs, truth.place.σ, truth.place.z)
     @test DynamicPPL.logjoint(model, (; d = truth)) ≈
         logdensity(problem, x) rtol = 1.0e-10
     chain = sample(
@@ -108,23 +116,24 @@ end
 
 @testitem "errors about priors say what to write" setup = [Fitting] begin
     given(; kwargs...) =
-        priors(effects(formula, people; priors = NamedTuple(kwargs)))
+        priors(predictor(formula, people; priors = NamedTuple(kwargs)))
     @test_throws "a prior for `plaec`" given(; plaec = (; σ = Exponential()))
     @test_throws "a named tuple, as in `place = " given(; place = Normal())
     @test_throws "a prior for `place.s`" given(; place = (; s = Exponential()))
     @test_throws "cannot go below 0" given(; place = (; σ = Normal()))
     @test_throws "cannot go below 0" given(; place = (; σ = -1.0))
-    @test_throws "needs 3" given(; fixed = [Normal(), Normal()])
-    @test_throws "needs 3" given(; fixed = MvNormal([0.0, 0.0], [1.0 0; 0 1]))
-    @test_throws "an array of 3 numbers" given(; fixed = 1.0)
-    @test_throws "is a named tuple" effects(
+    @test_throws "needs 2" given(; coef = [Normal()])
+    @test_throws "needs 2" given(; coef = MvNormal([1.0;;]))
+    @test_throws "an array of 2 numbers" given(; coef = 1.0)
+    @test_throws "a number to hold it" given(; intercept = [Normal()])
+    @test_throws "is a named tuple" predictor(
         formula, people; priors = Normal()
     )
     # Without Distributions, the error names it.
     script = """
-    using ComposableFormulas: ComposableFormulas, effects
+    using ComposableFormulas: ComposableFormulas, predictor
     using StatsModels
-    R = effects(@formula(log(R) ~ 1), [(; place = 1)])
+    R = predictor(@formula(log(R) ~ 1), [(; place = 1)])
     try
         ComposableFormulas.priors(R)
     catch e
@@ -144,26 +153,26 @@ end
 
     # Place 9 has no rows.
     levels = [(; age, place) for place in 1:9 for age in (:child, :adult, :old)]
-    plain = effects(formula, people; levels)
-    E = effects(formula, people; levels, centred = :place)
-    deaths = rand.(StableRNG(1), died.(effects(formula, people)(truth)))
+    plain = predictor(formula, people; levels)
+    E = predictor(formula, people; levels, centred = :place)
+    deaths = rand.(StableRNG(1), died.(predictor(formula, people)(truth)))
     density(E) = to_logdensity(E, deaths; loglik = score)
-    a, σ, z = truth.fixed[1], truth.place.σ, [truth.place.z; 0.5]
+    a, σ, z = truth.intercept, truth.place.σ, [truth.place.z; 0.5]
     # The densities differ by the change of variables, `σ` for each place.
-    @test logdensity(density(E), [truth.fixed; σ; a .+ σ .* z]) ≈
-        logdensity(density(plain), [truth.fixed; σ; z]) - 9 * log(σ)
-    @test logdensity(density(E), [truth.fixed; -σ; a .+ σ .* z]) == -Inf
+    @test logdensity(density(E), [coefs; σ; a .+ σ .* z]) ≈
+        logdensity(density(plain), [coefs; σ; z]) - 9 * log(σ)
+    @test logdensity(density(E), [coefs; -σ; a .+ σ .* z]) == -Inf
 
     @test priors(E).place.level === nothing
-    held = effects(
+    held = predictor(
         formula, people; levels, centred = :place,
         priors = (; place = (; level = a .+ σ .* z))
     )
     # Levels held fixed still say something about `σ` and the intercept.
-    @test logdensity(density(held), [truth.fixed; σ]) ≈
-        logdensity(density(E), [truth.fixed; σ; a .+ σ .* z])
+    @test logdensity(density(held), [coefs; σ]) ≈
+        logdensity(density(E), [coefs; σ; a .+ σ .* z])
     @test_throws "has the prior `Normal(intercept, σ)`" priors(
-        effects(
+        predictor(
             formula, people; centred = :place,
             priors = (; place = (; level = Normal()))
         )
@@ -176,21 +185,21 @@ end
     chain = fit(E)
     found = to_parameters(E, chain)
     level = reduce(hcat, found[Symbol("place.level")])
-    intercept = first.(found.fixed)
+    intercept = found.intercept
     spread = found[Symbol("place.σ")]
     @test all(abs.(mean(level[1:8, :]; dims = 2) .- (a .+ σ .* z[1:8])) .< 0.4)
     # The level of place 9 comes from the prior.
     unseen = (level[9, :] .- intercept) ./ spread
     @test abs(mean(unseen)) < 0.15
     @test abs(std(unseen) - 1) < 0.15
-    rows = from_inference(effects(E, levels), chain; each = true)
+    rows = from_inference(predictor(E, levels), chain; each = true)
     @test length(rows) == 2000 && length(first(rows)) == 27
     @test mean(rows)[1:24] ≈ mean(from_inference(E, chain; each = true))
 
-    θ = (fixed = truth.fixed, place = (; σ, level = a .+ σ .* z))
+    θ = (; truth.intercept, truth.coef, place = (; σ, level = a .+ σ .* z))
     @test DynamicPPL.logjoint(
         to_turing(E, deaths; loglik = score), (; d = θ)
-    ) ≈ logdensity(density(E), [truth.fixed; σ; a .+ σ .* z]) rtol = 1.0e-10
+    ) ≈ logdensity(density(E), [coefs; σ; a .+ σ .* z]) rtol = 1.0e-10
 end
 
 @testitem "some places centred is the same model" setup = [Fitting] begin
@@ -204,15 +213,16 @@ end
     # Places 1 to 4 have 6 rows, 5 to 8 have 3, and 9 has none.
     levels = [(; age, place) for place in 1:9 for age in (:child, :adult, :old)]
     table = [people; people[1:12]]
-    make(; keywords...) = effects(formula, table; levels, keywords...)
+    make(; keywords...) = predictor(formula, table; levels, keywords...)
     plain, all_centred = make(), make(; centred = :place)
     z = [truth.place.z; 0.5]
-    (; fixed), σ = truth, truth.place.σ
-    level = fixed[1] .+ σ .* z
-    deaths = rand.(StableRNG(1), died.(plain((; fixed, place = (; σ, z)))))
+    (; intercept, coef), σ = truth, truth.place.σ
+    level = intercept .+ σ .* z
+    risk = plain((; intercept, coef, place = (; σ, z)))
+    deaths = rand.(StableRNG(1), died.(risk))
     density(E, x) = logdensity(to_logdensity(E, deaths; loglik = score), x)
-    expected = density(plain, [fixed; σ; z])
-    @test density(all_centred, [fixed; σ; level]) ≈ expected - 9 * log(σ)
+    expected = density(plain, [coefs; σ; z])
+    @test density(all_centred, [coefs; σ; level]) ≈ expected - 9 * log(σ)
 
     rules = (
         [2, 9] => [2, 9], (3,) => [3], >=(6) => 1:4, >=(1) => 1:8,
@@ -221,10 +231,10 @@ end
     for (rule, which) in rules
         E = make(; centred = (; place = rule))
         others = setdiff(1:9, which)
-        x = [fixed; σ; level[which]; z[others]]
+        x = [coefs; σ; level[which]; z[others]]
         @test density(E, x) ≈ expected - length(which) * log(σ)
         # Calls do not depend on what is centred.
-        θ = (; fixed, place = (; σ, level))
+        θ = (; intercept, coef, place = (; σ, level))
         @test (@inferred E(θ)) ≈ all_centred(θ)
         @test coefnames(E) == coefnames(all_centred)
         names = [row.name for row in estimated_rows(E)]
@@ -247,18 +257,18 @@ end
         abs.(mean(found[name]) .- mean(same[name])) .< 0.25 .* std(same[name])
     )
     # The levels read back are those behind the fitted values.
-    rows = from_inference(effects(E, levels), chain; each = true)
+    rows = from_inference(predictor(E, levels), chain; each = true)
     @test ComposableFormulas.logit.(rows[7][1:3:27]) ≈
         found[name][7]
-    θ = (; fixed, place = (; σ, level = level[1:4], z = z[5:9]))
+    θ = (; intercept, coef, place = (; σ, level = level[1:4], z = z[5:9]))
     @test DynamicPPL.logjoint(
         to_turing(E, deaths; loglik = score), (; d = θ)
-    ) ≈ density(E, [fixed; σ; level[1:4]; z[5:9]]) rtol = 1.0e-10
+    ) ≈ density(E, [coefs; σ; level[1:4]; z[5:9]]) rtol = 1.0e-10
     @test_throws "centred in part" to_parameter_distribution(E, chain)
 
     # With `σ` fixed, and one draw for each column.
     held = make(; centred = (; place = [2, 9]), priors = (; place = (; σ)))
-    draws = [fixed; level[[2, 9]]; z[[1; 3:8]];;]
+    draws = [coefs; level[[2, 9]]; z[[1; 3:8]];;]
     @test to_parameters(held, draws)[name][1] ≈ level
 
     @test_throws "names `12`, which is not a value of `place`" make(;
@@ -292,11 +302,11 @@ end
     formula = @formula(
         y ~ 1 + inside + age + outside + inside & outside + (1 | place)
     )
-    prior = (; fixed = Normal(0, 2))
-    make(; keywords...) = effects(formula, table; priors = prior, keywords...)
+    prior = (intercept = Normal(0, 2), coef = Normal(0, 2))
+    make(; keywords...) = predictor(formula, table; priors = prior, keywords...)
     score(m, y) = sum(logpdf.(Normal.(m, 1), y))
     truth = (
-        fixed = [1.0, 0.3, 0.5, -0.2, 0.0],
+        intercept = 1.0, coef = [0.3, 0.5, -0.2, 0.0],
         place = (σ = 0.6, z = [0.2, -1.0, 0.5, 0.1, 0.8]),
     )
     y = make()(truth) .+ randn(rng, 60)
@@ -322,7 +332,7 @@ end
         @test logdensity(problem(E), x) ≈
             logdensity(problem(reference), spread(x)) +
             first(logabsdet(slopes)) rtol = 1.0e-7
-        @test only(θ.fixed) != x[1:5]
+        @test [θ.intercept; only(θ.coef)] != x[1:5]
         # The covariates that a fit works on have no correlation.
         columns = map((2, 4, 5)) do j
             rows([[i == j for i in 1:5]; 1.0e-9; zeros(5)], E)
@@ -341,7 +351,7 @@ end
     E = make(; qr = true)
     @test (@inferred E(truth)) == make()(truth)
     @test endswith(sprint(show, E), "; qr = true)")
-    @test first(estimated_rows(E)).name == :fixed_rotated
+    @test first(estimated_rows(E)).name == :coef_rotated
 
     # Rows with other averages use what the fit worked on, and not their own.
     new = [
@@ -349,14 +359,15 @@ end
             for i in 1:4
     ]
     x = [0.3, -0.2, 0.1, 0.4, 0.2, 0.7, 0.1, 0.2, 0.3, 0.4, 0.5]
-    there = effects(E, new)
-    β = only(to_parameters(E, reshape(x, :, 1)).fixed)
+    there = predictor(E, new)
+    read = to_parameters(E, reshape(x, :, 1))
+    β = [read.intercept; only(read.coef)]
     expected = [
         β[1] + β[2] * t.inside + β[3] + β[4] * t.outside +
             β[5] * t.inside * t.outside + 0.7 * 0.3 for t in new
     ]
     @test rows(x, there) ≈ expected
-    @test rows(x, effects(E, new[2])) ≈ expected[2]
+    @test rows(x, predictor(E, new[2])) ≈ expected[2]
     @test endswith(sprint(show, there), "; qr = true)")
 
     # A fit agrees with the plain one, and with a group centred too.
@@ -365,21 +376,25 @@ end
         adtype = Wren.AutoForwardDiff(), progress = false
     )
     small = @formula(y ~ 1 + inside + age + outside + (1 | place))
-    build(; keywords...) = effects(small, table; priors = prior, keywords...)
-    reference = to_parameters(build(), fit(build())).fixed
+    build(; keywords...) = predictor(small, table; priors = prior, keywords...)
+    reference = to_parameters(build(), fit(build())).coef
     for E in (build(; qr = true), build(; qr = true, centred = :place))
-        found = to_parameters(E, fit(E)).fixed
+        found = to_parameters(E, fit(E)).coef
         @test all(abs.(mean(found) .- mean(reference)) .< 0.3 .* std(reference))
         @test all(0.8 .< std(found) ./ std(reference) .< 1.25)
     end
-    θ = (; fixed_rotated = x[1:5], place = (σ = x[6], z = x[7:11]))
+    θ = (; coef_rotated = x[1:5], place = (σ = x[6], z = x[7:11]))
     @test DynamicPPL.logjoint(
         to_turing(E, y; loglik = score), (; d = θ)
     ) ≈ logdensity(problem(E), x)
     @test_throws "does not support `qr`" to_parameter_distribution(E, fit(E))
 
     # A joint prior is as right as one for each coefficient.
-    joint = make(; qr = true, priors = (; fixed = MvNormal(zeros(5), 4 * I(5))))
+    joint = make(;
+        qr = true, priors = (;
+            intercept = Normal(0, 2), coef = MvNormal(zeros(4), 4 * I(4)),
+        )
+    )
     @test logdensity(problem(joint), x) ≈ logdensity(problem(E), x)
 end
 
@@ -390,26 +405,26 @@ end
         (; a = i, b = i^2, c = 2i, d = 1.0, place)
             for i in 1:6 for place in 1:2
     ]
-    make(f; keywords...) = effects(f, table; qr = true, keywords...)
+    make(f; keywords...) = predictor(f, table; qr = true, keywords...)
     f = @formula(y ~ 1 + a + b)
     @test_throws "formula has 1" make(@formula(y ~ 1 + a + (1 | place)))
     @test_throws "formula has 0" make(@formula(y ~ 1 + (1 | place)))
     @test_throws "`c` follows from" make(@formula(y ~ 1 + a + b + c))
     @test_throws "`d` follows from" make(@formula(y ~ 1 + a + d))
-    @test_throws "`b` follows from" effects(f, table[[1, 3]]; qr = true)
-    @test_throws "`true` or `false`" effects(f, table; qr = :yes)
-    @test_throws "Leave out `qr`" make(f; priors = (; fixed = [1.0, 2.0, 3.0]))
+    @test_throws "`b` follows from" predictor(f, table[[1, 3]]; qr = true)
+    @test_throws "`true` or `false`" predictor(f, table; qr = :yes)
+    @test_throws "Leave out `qr`" make(f; priors = (; coef = [2.0, 3.0]))
     # Without an intercept a column can be constant.
-    @test make(@formula(y ~ 0 + a + d))((; fixed = [1.0, 2.0])) ==
+    @test make(@formula(y ~ 0 + a + d))((; coef = [1.0, 2.0])) ==
         [t.a + 2.0 for t in table]
 
-    limited = [Normal(), truncated(Normal(); lower = 0), Normal()]
-    for (prior, message) in (
-            limited => "the one for `a` has some",
-            Exponential(1) => "the one for `(Intercept)` has some",
-            MvLogNormal(zeros(3), 1.0 * I(3)) => "the one has some",
+    low = truncated(Normal(); lower = 0)
+    for (priors, message) in (
+            (; coef = [low, Normal()]) => "the one for `a` has some",
+            (; intercept = low) => "the one for `intercept` has some",
+            (; coef = MvLogNormal(zeros(2), 1.0 * I(2))) => "the one has some",
         )
-        E = make(f; priors = (; fixed = prior))
+        E = make(f; priors)
         @test_throws message to_logdensity(E, zeros(12); loglik = score)
     end
 end
@@ -431,27 +446,32 @@ end
     y = randn(rng, 60)
     f = @formula(y ~ 1 + a + day + b + c + (1 | place))
     score(m, y) = sum(logpdf.(Normal.(m, 1), y))
-    names = ["(Intercept)", "a", "day: tue", "day: sun", "b", "c"]
+    names = ["a", "day: tue", "day: sun", "b", "c"]
     normal = Normal(0, 1)
     given = (
-        ["day: sun" => 0] => [normal, normal, normal, 0, normal, normal],
-        ("b" => 2) => [normal, normal, normal, normal, 2, normal],
-        ["c" => Normal(0, 0.5), "a" => 0.3] =>
+        (; coef = ["day: sun" => 0]) =>
+            [normal, normal, normal, 0, normal, normal],
+        (; coef = "b" => 2) => [normal, normal, normal, normal, 2, normal],
+        (; coef = ["c" => Normal(0, 0.5), "a" => 0.3]) =>
             [normal, 0.3, normal, normal, normal, Normal(0, 0.5)],
-        ["(Intercept)" => 1, "b" => nothing] =>
+        (intercept = 1, coef = ["b" => nothing]) =>
             [1, normal, normal, normal, normal, normal],
+        (intercept = 1, coef = ["b" => 2]) =>
+            [1, normal, normal, normal, 2, normal],
     )
-    for (fixed, all_priors) in given, qr in (false, true),
+    for (own, all_priors) in given, qr in (false, true),
             centred in (nothing, :place, (; place = [1, 3]))
 
-        E = effects(f, table; priors = (; fixed), qr, centred)
-        @test coefnames(E).fixed == names
-        @test priors(E).fixed == all_priors
+        E = predictor(f, table; priors = own, qr, centred)
+        @test coefnames(E).coef == names
+        @test [priors(E).intercept; priors(E).coef] == all_priors
         # The same as one prior for each, in order.
-        in_order = effects(
-            f, table; priors = (; fixed = all_priors), qr, centred
+        in_order = predictor(
+            f, table; qr, centred,
+            priors = (intercept = all_priors[1], coef = all_priors[2:6])
         )
-        x = [0.1 .* randn(rng, 5); 0.7; 0.1 .* randn(rng, 5)]
+        n = count(!isa(p, Real) for p in all_priors) + 6
+        x = [0.1 .* randn(rng, n - 6); 0.7; 0.1 .* randn(rng, 5)]
         density(E) = logdensity(to_logdensity(E, y; loglik = score), x)
         @test density(E) == density(in_order)
 
@@ -460,8 +480,11 @@ end
         θ = read(x)
         u = centred === nothing ? Symbol("place.z") : Symbol("place.level")
         is_free = .!isa.(all_priors, Real)
-        @test θ.fixed[.!is_free] == all_priors[.!is_free]
-        intercept, β = θ.fixed[1], θ.fixed
+        # An intercept that is held is not in the draws, as for `σ`.
+        @test haskey(θ, :intercept) == is_free[1]
+        β = [get(θ, :intercept, 1); θ.coef]
+        intercept = β[1]
+        @test β[.!is_free] == all_priors[.!is_free]
         level = centred === nothing ? intercept .+ 0.7 .* θ[u] : θ[u]
         mu = [
             level[t.place] + β[2] * t.a + β[3] * (t.day == :tue) +
@@ -472,33 +495,38 @@ end
             logpdf(truncated(Normal(0, 0.5); lower = 0), 0.7) + sum(
             logpdf.(centred === nothing ? normal : Normal(intercept, 0.7), θ[u])
         )
-        free(x) = (θ = read(x); [θ.fixed[is_free]; θ[Symbol("place.σ")]; θ[u]])
+        free(x) = (
+            θ = read(x); β = [get(θ, :intercept, 1); θ.coef];
+            [β[is_free]; θ[Symbol("place.σ")]; θ[u]]
+        )
         change = reduce(
             hcat, (free(x .+ d) .- free(x .- d)) ./ 2.0e-4
-                for d in eachcol(1.0e-4 * Matrix(1.0I, 11, 11))
+                for d in eachcol(1.0e-4 * Matrix(1.0I, n, n))
         )
         @test density(E) ≈ by_hand + first(logabsdet(change)) rtol = 1.0e-7
     end
 
     # A fit, and another table.
-    E = effects(f, table; priors = (; fixed = ["day: sun" => 0.25]))
-    @test first(estimated_rows(E)).name == :fixed_estimated
+    E = predictor(f, table; priors = (; coef = ["day: sun" => 0.25]))
+    @test first(estimated_rows(E)).name == :intercept
+    @test estimated_rows(E)[2].name == :coef_estimated
     chain = Wren.nuts(
         StableRNG(3), to_wren(E, y; loglik = score), 200, 1;
         adtype = Wren.AutoForwardDiff(), progress = false
     )
     found = to_parameters(E, chain)
-    @test all(β -> β[4] == 0.25, found.fixed)
-    @test length(from_inference(effects(E, table[1:2]), chain; each = true)) ==
-        length(found.fixed)
-    # Every one held is `fixed` held as a whole.
-    every = effects(f, table; priors = (; fixed = names .=> 1:6))
-    @test priors(every).fixed == 1:6
-    @test first(estimated_rows(every)).name == Symbol("place.σ")
+    @test all(β -> β[3] == 0.25, found.coef)
+    rows = from_inference(predictor(E, table[1:2]), chain; each = true)
+    @test length(rows) == length(found.coef)
+    # Every one held is `coef` held as a whole.
+    every = predictor(f, table; priors = (; coef = names .=> 1:5))
+    @test priors(every).coef == 1:5
+    @test [row.name for row in estimated_rows(every)] ==
+        [:intercept, Symbol("place.σ"), Symbol("place.z")]
 
-    build(fixed; keywords...) =
-        effects(f, table; priors = (; fixed), keywords...)
-    @test_throws "`day: sat`, and the formula has `(Intercept)`" build(
+    build(coef; keywords...) =
+        predictor(f, table; priors = (; coef), keywords...)
+    @test_throws "`day: sat`, and the formula has `a`" build(
         ["day: sat" => 0]
     )
     @test_throws "`a` has two priors" build(["a" => 0, "a" => normal])
@@ -536,25 +564,26 @@ end
         for _ in 1:steps
             x -= ForwardDiff.hessian(g, x) \ ForwardDiff.gradient(g, x)
         end
-        return only(to_parameters(E, reshape(x, :, 1)).fixed)
+        return together(map(only, to_parameters(E, reshape(x, :, 1))))
     end
-    E = effects(f, table)
+    together(θ) = reduce(vcat, values(θ))
+    E = predictor(f, table)
     @test model_priors(E) == Symbol[]
     @test best(E, y, normal) ≈ X \ y
     # The priors have no part in it, whichever way the fit works.
-    strong = (; fixed = Normal(3, 0.1))
-    @test best(effects(f, table; priors = strong), y, normal) ≈ X \ y
-    @test best(effects(f, table; qr = true), y, normal) ≈ X \ y
-    held = effects(f, table; priors = (; fixed = ["a" => 0.4]))
+    strong = (intercept = Normal(3, 0.1), coef = Normal(3, 0.1))
+    @test best(predictor(f, table; priors = strong), y, normal) ≈ X \ y
+    @test best(predictor(f, table; qr = true), y, normal) ≈ X \ y
+    held = predictor(f, table; priors = (; coef = ["a" => 0.4]))
     @test best(held, y, normal)[[1, 3, 4]] ≈
         X[:, [1, 3, 4]] \ (y .- 0.4 .* X[:, 2])
-    limited = (; fixed = truncated(Normal(); lower = 0))
-    @test best(effects(f, table; priors = limited), y, normal) ≈ X \ y
+    limited = (; coef = truncated(Normal(); lower = 0))
+    @test best(predictor(f, table; priors = limited), y, normal) ≈ X \ y
 
     # With a rate for each age, the best one is the average count.
     counts = rand.(rng, Poisson.([t.age == :x ? 3 : 8 for t in table]))
     poisson(r, y) = sum(logpdf.(Poisson.(r), y))
-    rates = effects(@formula(log(r) ~ 0 + age), table)
+    rates = predictor(@formula(log(r) ~ 0 + age), table)
     average = [
         sum(counts[i] for i in 1:40 if table[i].age == age) / 20
             for age in (:x, :y)
@@ -568,7 +597,7 @@ end
     y = zeros(9)
     normal(m, y) = sum(logpdf.(Normal.(m, 1), y))
     function needs(formula, names; keywords...)
-        E = effects(formula, table; levels, keywords...)
+        E = predictor(formula, table; levels, keywords...)
         @test model_priors(E) == Symbol.(names)
         isempty(names) && return
         @test_throws ["part of the model", last(names)] to_logdensity(
@@ -621,13 +650,13 @@ end
     f = @formula(mu ~ 1 + steps(day))
     unsaid = ["`steps` does not say", "`height`", "StepsTerm"]
     @test_throws unsaid to_logdensity(
-        effects(f, table), y; loglik = normal, priors = false
+        predictor(f, table), y; loglik = normal, priors = false
     )
     # A fit with priors does not ask.
-    @test to_logdensity(effects(f, table), y; loglik = normal) isa Any
+    @test to_logdensity(predictor(f, table), y; loglik = normal) isa Any
     said[] = (:heigth,)
     @test_throws ["`heigth`", "`scale`, `height`"] model_priors(
-        effects(f, table)
+        predictor(f, table)
     )
     said[] = (:height,)
     needs(f, ["steps.height"])
@@ -642,22 +671,23 @@ end
     f = @formula(mu ~ 1 + a + b + (1 | place))
     laws(; keywords...) = [
         r.name => r.prior
-            for r in parameter_rows(effects(f, table; keywords...))
+            for r in parameter_rows(predictor(f, table; keywords...))
     ]
-    given(fixed) = last(first(laws(; priors = (; fixed))))
+    given(coef) = last(laws(; priors = (; coef))[2])
     half = truncated(Normal(0, 0.5); lower = 0)
     t = TDist(3)
     @test laws() == [
-        :fixed => Normal(0, 1), Symbol("place.σ") => half,
+        :intercept => Normal(0, 1), :coef => Normal(0, 1),
+        Symbol("place.σ") => half,
         Symbol("place.z") => Normal(0, 1),
     ]
     @test given(t) === t
     # The same if every one is left to the default, or all but those held.
     @test given(["a" => nothing]) === Normal(0, 1)
     @test given(["a" => 0.5]) === Normal(0, 1)
-    @test given([0.5, nothing, nothing]) === Normal(0, 1)
+    @test given([0.5, nothing]) === Normal(0, 1)
     # Priors given one by one are not compared.
-    @test given([t, t, t]) isa Distribution{Multivariate}
+    @test given([t, t]) isa Distribution{Multivariate}
     @test given(["a" => t]) isa Distribution{Multivariate}
     mixed = laws(; centred = (; place = [1]))
     @test last(mixed) == (Symbol("place.z") => Normal(0, 1))
@@ -667,8 +697,8 @@ end
     normal(m, y) = sum(logpdf.(Normal.(m, 1), y))
     x = [0.1, -0.2, 0.3, 0.4, 0.5, -0.6]
     for qr in (false, true), prior in (Normal(0, 2), t)
-        one, several = map((prior, fill(prior, 3))) do fixed
-            E = effects(f, table; priors = (; fixed), qr)
+        one, several = map((prior, fill(prior, 2))) do coef
+            E = predictor(f, table; priors = (; coef), qr)
             logdensity(to_logdensity(E, y; loglik = normal), x)
         end
         @test one ≈ several
@@ -694,36 +724,37 @@ end
         return law, to_parameters(next, fit(next, halves[2]))
     end
     f = @formula(logit(p) ~ 1 + age)
-    risk = effects(f, people)((; truth.fixed))
+    risk = predictor(f, people)((; truth.intercept, truth.coef))
     halves = [rand.(StableRNG(i), died.(risk)) for i in 1:2]
-    held = (; fixed = ["age: adult" => 1])
-    for (priors, name) in ((;) => :fixed, held => :fixed_estimated)
-        E = effects(f, people; priors)
+    held = (; coef = ["age: adult" => 1])
+    for (priors, name) in ((;) => :coef, held => :coef_estimated)
+        E = predictor(f, people; priors)
         law, found = in_turn(E, halves)
-        @test parameter_names(law) == [name]
+        @test parameter_names(law) == [:intercept, name]
         both = to_parameters(E, fit(E, halves, at_once))
-        @test all(abs.(mean(found.fixed) .- mean(both.fixed)) .< 0.01)
-        @test std(found.fixed) ≈ std(both.fixed) rtol = 0.1
+        @test all(abs.(mean(found.coef) .- mean(both.coef)) .< 0.01)
+        @test std(found.coef) ≈ std(both.coef) rtol = 0.1
         # One half alone is less sure.
         alone = to_parameters(E, fit(E, halves[2]))
-        @test std(last.(found.fixed)) < 0.85 * std(last.(alone.fixed))
+        @test std(last.(found.coef)) < 0.85 * std(last.(alone.coef))
     end
 
     # With groups the normal law is only near, so this checks the centre alone.
-    R = effects(formula, people)
+    R = predictor(formula, people)
     halves = [rand.(StableRNG(i), died.(R(truth))) for i in 1:2]
     law, found = in_turn(R, halves)
-    @test parameter_names(law) == [:fixed, Symbol("place.σ"), Symbol("place.z")]
+    @test parameter_names(law) ==
+        [:intercept, :coef, Symbol("place.σ"), Symbol("place.z")]
     both = to_parameters(R, fit(R, halves, at_once))
-    spread = std(both.fixed)
-    @test all(abs.(mean(found.fixed) .- mean(both.fixed)) .< spread)
+    spread = std(both.coef)
+    @test all(abs.(mean(found.coef) .- mean(both.coef)) .< spread)
 
     # A fit that worked on other numbers cannot be passed on.
     square = [(; a = i, b = i^2) for i in 1:5]
     @test_throws "does not support `qr`" to_parameter_distribution(
-        effects(@formula(y ~ 1 + a + b), square; qr = true), zeros(3, 2)
+        predictor(@formula(y ~ 1 + a + b), square; qr = true), zeros(3, 2)
     )
-    E = effects(formula, people; centred = :place)
+    E = predictor(formula, people; centred = :place)
     law = to_parameter_distribution(E, fit(E, halves[1]))
     @test_throws "no prior of its own" with_priors(E, law)
 end
@@ -745,10 +776,10 @@ end
     end
     refused(message, from, to) =
         @test_throws message with_priors(to, law(from))
-    E = effects(f, table)
-    fixed, σ, z = parameter_rows(E)
-    @test fixed.labels == [
-        "(Intercept)", "age: adult (against age: child)",
+    E = predictor(f, table)
+    _, coef, σ, z = parameter_rows(E)
+    @test coef.labels == [
+        "age: adult (against age: child)",
         "age: old (against age: child)", "week",
         "age: adult & week (against age: child)",
         "age: old & week (against age: child)",
@@ -756,42 +787,43 @@ end
     @test σ.labels === nothing
     @test z.labels == ["n", "s"]
     # Other rows are the same parameters.
-    @test with_priors(effects(E, table[1:2]), law(E)) isa Any
+    @test with_priors(predictor(E, table[1:2]), law(E)) isa Any
     # The other places first.
-    refused("values are for n, s, and", E, effects(f, table[[2; 1; 3:12]]))
+    refused("values are for n, s, and", E, predictor(f, table[[2; 1; 3:12]]))
     # `age: adult` would have the same name, and another meaning.
-    two(age) = effects(@formula(y ~ 1 + age), [(; age), (; age = "adult")])
+    two(age) = predictor(@formula(y ~ 1 + age), [(; age), (; age = "adult")])
     @test coefnames(two("child")) == coefnames(two("old"))
     refused("against age: child", two("child"), two("old"))
     refused(
-        "values are for (Intercept), week",
-        effects(@formula(y ~ 1 + week), table),
-        effects(@formula(y ~ 1 + log(week)), table)
+        "values are for week, and",
+        predictor(@formula(y ~ 1 + week), table),
+        predictor(@formula(y ~ 1 + log(week)), table)
     )
     # Those that are left when some are held, and centred in part.
     row(E, i) = parameter_rows(E)[i].labels
-    held = effects(f, table; priors = (; fixed = ["week" => 0]))
-    @test row(held, 1) == fixed.labels[[1, 2, 3, 5, 6]]
-    mixed = effects(f, table; centred = (; place = ["s"]))
-    @test row(mixed, 3) == ["s"]
-    @test row(mixed, 4) == ["n"]
-    every = effects(@formula(y ~ 0 + age), table)
+    held = predictor(f, table; priors = (; coef = ["week" => 0]))
+    @test row(held, 2) == coef.labels[[1, 2, 4, 5]]
+    mixed = predictor(f, table; centred = (; place = ["s"]))
+    @test row(mixed, 4) == ["s"]
+    @test row(mixed, 5) == ["n"]
+    every = predictor(@formula(y ~ 0 + age), table)
     @test row(every, 1) == ["age: child", "age: adult", "age: old"]
 end
 
 @testitem "parameters are read through other priors" setup = [Fitting] begin
     table = [(; a = i, b = i^2, place) for i in 1.0:6.0 for place in 1:2]
     f = @formula(y ~ 1 + a + b + (1 | place))
-    E = effects(f, table; qr = true, centred = (; place = [1]))
+    E = predictor(f, table; qr = true, centred = (; place = [1]))
     x = [0.1, -0.2, 0.3, 0.4, 0.5, -0.6]
     whole = to_parameters(E, reshape(x, :, 1))
-    @test keys(whole) == (:fixed, Symbol("place.σ"), Symbol("place.level"))
+    @test keys(whole) ==
+        (:intercept, :coef, Symbol("place.σ"), Symbol("place.level"))
     # Held through `with_priors`, `σ` keeps its value and is not reported.
     w = with_priors(E, Symbol("place.σ") => nothing)
     σ = median(truncated(Normal(0, 0.5); lower = 0))
     part = to_parameters(w, reshape(x[[1:3; 5:6]], :, 1))
-    @test keys(part) == (:fixed, Symbol("place.level"))
-    @test part.fixed ≈ whole.fixed
+    @test keys(part) == (:intercept, :coef, Symbol("place.level"))
+    @test part.coef ≈ whole.coef
     same = to_parameters(E, reshape([x[1:3]; σ; x[5:6]], :, 1))
     @test part[Symbol("place.level")] ≈ same[Symbol("place.level")]
 end

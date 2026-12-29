@@ -3,14 +3,14 @@ Gives each parameter of a formula a prior, as a Distributions.jl distribution.
 """
 module ComposableFormulasDistributionsExt
 
-using ComposableFormulas: AroundIntercept, ComposableFormulas, Effects,
+using ComposableFormulas: AroundIntercept, ComposableFormulas, Predictor,
     ForEach, Parameter, _filled, _given, _size_text
 using Distributions: Distribution, Normal, Uniform, Univariate,
     UnivariateDistribution, truncated
 
-ComposableFormulas.priors(E::Effects) =
+ComposableFormulas.priors(E::Predictor) =
     _filled(ComposableFormulas._priors_given(E))
-ComposableFormulas._priors_given(E::Effects) =
+ComposableFormulas._priors_given(E::Predictor) =
     _priors(E.info.parameters, E.info.priors, "")
 
 _priors(ps::NamedTuple{K}, given, name) where {K} = NamedTuple{K}(
@@ -32,7 +32,7 @@ end
 _priors(::Parameter{1, AroundIntercept}, given, name) = throw(
     ArgumentError(
         "`$(chopprefix(name, "."))` has the prior `Normal(intercept, σ)`. " *
-            "Give priors for the intercept, in `fixed`, and for `σ`"
+            "Give priors for `intercept` and for `σ`"
     )
 )
 
@@ -82,7 +82,7 @@ _one(::Parameter, given, name) = throw(
 # Numbers among the priors of the coefficients hold those, and `nothing` is the
 # default.
 function _several(p::Parameter, given, name)
-    name == "fixed" && _is_mixed(given) || _throw_several(p, name)
+    name == "coef" && _is_mixed(given) || _throw_several(p, name)
     _check_size(p, given, name)
     foreach(g -> g === nothing || _check_range(p, g, name), given)
     all(isnothing, given) && return ForEach(_default(p), p.size)
