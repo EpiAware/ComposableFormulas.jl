@@ -39,23 +39,23 @@ Pkg.add(["StatsModels", "AlgebraOfGraphics", "CairoMakie"])
 The [tutorials](https://composableformulas.epiaware.org/dev/tutorials/) walk through each kind of term.
 
 Here the reproduction number R depends on age, and differs between places.
-`effects` reads the formula and the table, and returns a function.
+`predictor` reads the formula and the table, and returns a function.
 
 ```julia
-using ComposableFormulas: effects
+using ComposableFormulas: predictor
 using StatsModels
 
 people = [(; age, place) for place in (:north, :south) for age in (:child, :adult, :old)]
-R = effects(@formula(log(R) ~ 1 + age + (1 | place)), people)
+R = predictor(@formula(log(R) ~ 1 + age + (1 | place)), people)
 
-coefnames(R)    # what each parameter is
+coefnames(R)    # what each coefficient is
 ```
 
-`fixed` has one number for each name above, and `place` has `σ`, how much places differ, and `z`, one number for each place.
+`intercept` is a child, `coef` compares each other age with that, and `place` has `σ`, how much places differ, and `z`, one number for each place.
 The left side, `log(R)`, says that the effects add up on the log scale.
 
 ```julia
-θ = (fixed = [log(1.5), log(0.8), log(0.5)], place = (σ = 0.2, z = [-1.0, 1.0]))
+θ = (intercept = log(1.5), coef = [log(0.8), log(0.5)], place = (σ = 0.2, z = [-1.0, 1.0]))
 
 R(θ)    # R for each row of `people`, from 0.61 to 1.83
 ```

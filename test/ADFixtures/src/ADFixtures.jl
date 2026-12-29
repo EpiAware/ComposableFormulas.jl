@@ -11,7 +11,8 @@ using ADTypes: AutoForwardDiff, AutoReverseDiff, AutoEnzyme, AutoMooncake,
 using DifferentiationInterface: DifferentiationInterface
 import DifferentiationInterfaceTest as DIT
 import ForwardDiff, ReverseDiff, Enzyme, Mooncake
-using ComposableFormulas: ComposableFormulas, Parameter, effects, logit, offset
+using ComposableFormulas: ComposableFormulas, Parameter, logit, offset,
+    predictor
 using Distributions: Binomial, TDist, logpdf
 using InferenceAdapters: logdensity, to_logdensity
 using StatsModels: @formula
@@ -35,63 +36,70 @@ const TABLE = [
 # The effects are constants of the module, as Enzyme cannot prove that a
 # function which holds a matrix leaves it unchanged. `scenarios.jl` tests
 # such a function with the annotation Enzyme asks for.
-const REPRODUCTION = effects(@formula(log(R) ~ 1 + age + (1 | place)), TABLE)
-const RISK = effects(
+const REPRODUCTION = predictor(@formula(log(R) ~ 1 + age + (1 | place)), TABLE)
+const RISK = predictor(
     @formula(logit(p) ~ 1 + age * week + (1 | place) + (week | place)), TABLE
 )
-const LINE = effects(@formula(mu ~ 0 + age & week), TABLE)
+const LINE = predictor(@formula(mu ~ 0 + age & week), TABLE)
 # Counts out of 10.
 const DEATHS = [mod(3i, 7) for i in eachindex(TABLE)]
 
+two_groups(x) =
+    (intercept = x[1], coef = x[2:2], place = (σ = exp(x[3]), z = x[4:6]))
 # Every parameter of a formula is in `x`, with each `σ` on the log scale.
 reproduction(x) = sum(
     abs2,
-    REPRODUCTION((fixed = x[1:2], place = (σ = exp(x[3]), z = x[4:6])))
+    REPRODUCTION(two_groups(x))
 )
 function risk(x)
     p = RISK(
         (
-            fixed = x[1:4], place = (σ = exp(x[5]), z = x[6:8]),
+            intercept = x[1], coef = x[2:4],
+            place = (σ = exp(x[5]), z = x[6:8]),
             week_place = (σ = exp(x[9]), z = x[10:12]),
         )
     )
     return sum(@. DEATHS * log(p) + (10 - DEATHS) * log(1 - p))
 end
-line(x) = sum(abs2, LINE((; fixed = x)))
-const COUNTS = effects(
+line(x) = sum(abs2, LINE((; coef = x)))
+const COUNTS = predictor(
     @formula(log(mu) ~ 1 + age + (1 | place) + offset(log(1 + week))), TABLE
 )
 counts(x) = sum(
-    abs2, COUNTS((fixed = x[1:2], place = (σ = exp(x[3]), z = x[4:6])))
+    abs2, COUNTS(two_groups(x))
 )
 # Terms with many groups: one for each pair, and a slope for each pair.
 const PAIRS = [
     (; row..., pair = Symbol(row.place, row.age, i)) for (i, row) in
         enumerate(TABLE[1:20])
 ]
-const MANY = effects(@formula(mu ~ 1 + pair + pair & week), PAIRS)
-many(x) = sum(abs2, MANY((; fixed = x)))
-const SLOPES = effects(@formula(mu ~ 0 + pair & week), PAIRS)
-slopes(x) = sum(abs2, SLOPES((; fixed = x)))
+all_coefs(x) = (intercept = x[1], coef = x[2:end])
+const MANY = predictor(@formula(mu ~ 1 + pair + pair & week), PAIRS)
+many(x) = sum(abs2, MANY(all_coefs(x)))
+const SLOPES = predictor(@formula(mu ~ 0 + pair & week), PAIRS)
+slopes(x) = sum(abs2, SLOPES((; coef = x)))
 # A matrix over two columns, from rows in another order.
-const BY_WEEK = effects(
+const BY_WEEK = predictor(
     @formula(mu ~ 1 + age + week), TABLE[mod1.(5 .* eachindex(TABLE), 24)];
     by = (:week, :place, :age)
 )
-by_week(x) = sum(abs2, cumsum(BY_WEEK((; fixed = x)); dims = 1))
+by_week(x) = sum(abs2, cumsum(BY_WEEK(all_coefs(x)); dims = 1))
 # A row for each age in each place, in the order of a table of those.
 const GROUPS = [
     (; age, place) for age in (:adult, :child)
         for place in (:west, :north, :south)
 ]
-const BY_GROUP = effects(
+const BY_GROUP = predictor(
     @formula(log(R) ~ 1 + age + (week | age & place)), TABLE;
     by = (GROUPS, :week)
 )
 by_group(x) = sum(
     abs2, cumsum(
         BY_GROUP(
-            (fixed = x[1:2], week_age_place = (σ = exp(x[3]), z = x[4:9]))
+            (
+                intercept = x[1], coef = x[2:2],
+                week_age_place = (σ = exp(x[3]), z = x[4:9]),
+            )
         ); dims = 2
     )
 )
@@ -102,7 +110,7 @@ deaths_score(p, deaths) = sum(logpdf.(Binomial.(10, p), deaths))
 const POSTERIOR = to_logdensity(RISK, DEATHS; loglik = deaths_score)
 posterior(x) = logdensity(POSTERIOR, x)
 const PARTLY = to_logdensity(
-    effects(
+    predictor(
         @formula(logit(p) ~ 1 + age + (1 | place) + (week | place)), TABLE;
         priors = (
             place = (; z = [0.5, -0.2, 0.1]), week_place = (; σ = 0.3),
@@ -112,7 +120,7 @@ const PARTLY = to_logdensity(
 partly(x) = logdensity(PARTLY, x)
 # A group centred on the intercept, whose prior depends on other parameters.
 const CENTRED = to_logdensity(
-    effects(
+    predictor(
         @formula(logit(p) ~ 1 + age + (1 | place) + (week | place)), TABLE;
         centred = :place
     ), DEATHS; loglik = deaths_score
@@ -120,7 +128,7 @@ const CENTRED = to_logdensity(
 centred(x) = logdensity(CENTRED, x)
 # The same with one place centred, and with `σ` or the slopes held fixed.
 mixed_problem(; priors = (;)) = to_logdensity(
-    effects(
+    predictor(
         @formula(logit(p) ~ 1 + age + (1 | place) + (week | place)), TABLE;
         centred = (; place = [TABLE[1].place]), priors
     ), DEATHS; loglik = deaths_score
@@ -135,7 +143,7 @@ const MIXED_PARTLY = mixed_problem(;
 mixed_partly(x) = logdensity(MIXED_PARTLY, x)
 # Covariates that a fit turns into uncorrelated ones, with every number fitted,
 # with a centred group, and with some numbers held.
-turned_effects(; keywords...) = effects(
+turned_effects(; keywords...) = predictor(
     @formula(logit(p) ~ 1 + age + week + log(1 + week) + (1 | place)), TABLE;
     qr = true, keywords...
 )
@@ -151,15 +159,17 @@ const TURNED_PARTLY = turned_problem(;
 turned_partly(x) = logdensity(TURNED_PARTLY, x)
 # A regression with no priors.
 const NO_PRIORS = to_logdensity(
-    effects(
+    predictor(
         @formula(logit(p) ~ 1 + age + week + log(1 + week)), TABLE; qr = true
     ), DEATHS; loglik = deaths_score, priors = false
 )
 no_priors(x) = logdensity(NO_PRIORS, x)
 # One prior for several numbers.
+const T_PRIOR = 2.5 * TDist(3)
 with_t_prior(formula; keywords...) = to_logdensity(
-    effects(
-        formula, TABLE; priors = (; fixed = 2.5 * TDist(3)), keywords...
+    predictor(
+        formula, TABLE; priors = (; intercept = T_PRIOR, coef = T_PRIOR),
+        keywords...
     ), DEATHS; loglik = deaths_score
 )
 const ONE_PRIOR = with_t_prior(@formula(logit(p) ~ 1 + age + week))
@@ -168,9 +178,9 @@ const ONE_PRIOR_TURNED =
     with_t_prior(@formula(logit(p) ~ 1 + week + log(1 + week)); qr = true)
 one_prior_turned(x) = logdensity(ONE_PRIOR_TURNED, x)
 # One coefficient held at a number, without and with `qr`.
-held_effects(; keywords...) = effects(
+held_effects(; keywords...) = predictor(
     @formula(logit(p) ~ 1 + age + week + log(1 + week) + (1 | place)), TABLE;
-    priors = (; fixed = ["age: adult" => 0.5]), keywords...
+    priors = (; coef = ["age: adult" => 0.5]), keywords...
 )
 held_problem(; keywords...) =
     to_logdensity(held_effects(; keywords...), DEATHS; loglik = deaths_score)
@@ -194,7 +204,7 @@ ComposableFormulas.row_effects(at::Vector{<:CartesianIndex}, θ) =
     cumsum(θ.σ .* θ.z; dims = 2)[at]
 const trend = Walk()
 const WALKS = to_logdensity(
-    effects(@formula(logit(p) ~ 1 + age + (trend(week) | place)), TABLE),
+    predictor(@formula(logit(p) ~ 1 + age + (trend(week) | place)), TABLE),
     DEATHS; loglik = deaths_score
 )
 walks(x) = logdensity(WALKS, x)
@@ -226,7 +236,7 @@ const SIZED = [
     (; row..., size = row.place == TABLE[1].place ? 0.5 : 1.5) for row in TABLE
 ]
 const POOLED = to_logdensity(
-    effects(
+    predictor(
         @formula(logit(p) ~ 1 + age + (walk(week) | place)), SIZED;
         separate = (;
             walk_place = (;
@@ -240,7 +250,7 @@ pooled(x) = logdensity(POOLED, x)
 # An intercept alone is one number: by itself, in the levels of a group, beside
 # a walk, and in the formula of the walk's `σ`.
 alone_problem(formula; keywords...) = to_logdensity(
-    effects(formula, SIZED; keywords...), DEATHS; loglik = deaths_score
+    predictor(formula, SIZED; keywords...), DEATHS; loglik = deaths_score
 )
 const ALONE = alone_problem(@formula(logit(p) ~ 1))
 alone(x) = logdensity(ALONE, x)
@@ -270,7 +280,7 @@ function problems()
         (name = "logit link, slopes by group", f = risk, x = start(12)),
         (name = "many groups", f = many, x = start(40)),
         (name = "many groups alone", f = slopes, x = start(20)),
-        (name = "fixed effects alone", f = line, x = start(2)),
+        (name = "coefficients alone", f = line, x = start(2)),
         (name = "an offset", f = counts, x = start(6)),
         (name = "an array by week", f = by_week, x = start(3)),
         (name = "a matrix by group", f = by_group, x = start(9)),

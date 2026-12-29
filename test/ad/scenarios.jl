@@ -103,7 +103,8 @@ end
     using ForwardDiff
 
     function loss(R)
-        f(x) = sum(R((fixed = x[1:2], place = (σ = exp(x[3]), z = x[4:6]))))
+        place(x) = (σ = exp(x[3]), z = x[4:6])
+        f(x) = sum(R((intercept = x[1], coef = x[2:2], place = place(x))))
         return f
     end
     x = [0.2, -0.1, -0.5, 0.3, 0.6, -0.2]
@@ -121,48 +122,52 @@ end
     [:ad, :enzyme, :enzyme_reverse] begin
     using ADFixtures: AutoEnzyme, BY_WEEK, MANY, PAIRS, SIZED, TABLE,
         held_effects, turned_effects, walk
-    using ComposableFormulas: effects, offset
+    using ComposableFormulas: predictor, offset
     using DifferentiationInterface: gradient
     using Enzyme: Enzyme
     using ForwardDiff
     using StatsModels: @formula
 
     f = @formula(log(R) ~ 1 + age + (1 | place))
-    group(x) = (fixed = x[1:2], place = (σ = x[3], z = x[4:6]))
-    centred(x) = (fixed = x[1:2], place = (σ = x[3], level = x[4:6]))
-    covariates(x) = (fixed = x[1:4], place = (σ = x[5], z = x[6:8]))
+    group(x) =
+        (intercept = x[1], coef = x[2:2], place = (σ = x[3], z = x[4:6]))
+    centred(x) =
+        (intercept = x[1], coef = x[2:2], place = (σ = x[3], level = x[4:6]))
+    all_coefs(x) = (intercept = x[1], coef = x[2:end])
+    covariates(x) =
+        (intercept = x[1], coef = x[2:4], place = (σ = x[5], z = x[6:8]))
     walks(x) = (
-        fixed = x[1:1], walk_place = (
-            σ = (fixed = x[2:2], place = (σ = x[3], z = x[4:6])),
+        intercept = x[1], walk_place = (
+            σ = (intercept = x[2], place = (σ = x[3], z = x[4:6])),
             z = reshape(x[7:18], 3, 4),
         ),
     )
     cases = (
-        (effects(@formula(log(R) ~ 1), TABLE), x -> (; fixed = x), 1),
-        (effects(f, TABLE), group, 6),
-        (effects(f, TABLE; centred = :place), centred, 6),
+        (predictor(@formula(log(R) ~ 1), TABLE), x -> (; intercept = x[1]), 1),
+        (predictor(f, TABLE), group, 6),
+        (predictor(f, TABLE; centred = :place), centred, 6),
         (
-            effects(f, TABLE; centred = (; place = [TABLE[1].place])),
+            predictor(f, TABLE; centred = (; place = [TABLE[1].place])),
             centred, 6,
         ),
-        (effects(f, TABLE; priors = (; place = (; σ = 0.3))), group, 6),
+        (predictor(f, TABLE; priors = (; place = (; σ = 0.3))), group, 6),
         (turned_effects(), covariates, 8), (held_effects(), covariates, 8),
         (
-            effects(
+            predictor(
                 @formula(
                     log(R) ~ 1 + age + (1 | place) + offset(log(1 + week))
                 ), TABLE
             ), group, 6,
         ),
         (
-            effects(
+            predictor(
                 @formula(log(R) ~ 1 + (walk(week) | place)), SIZED;
                 separate = (;
                     walk_place = (; σ = @formula(log(σ) ~ 1 + (1 | place))),
                 )
             ), walks, 18,
         ),
-        (BY_WEEK, x -> (; fixed = x), 3), (MANY, x -> (; fixed = x), 40),
+        (BY_WEEK, all_coefs, 3), (MANY, all_coefs, 40),
     )
     backend = AutoEnzyme(;
         mode = Enzyme.set_runtime_activity(Enzyme.Reverse),
@@ -179,7 +184,7 @@ end
 # user runs a file.
 @testmodule FreshProcess begin
     const SETUP = """
-    using ComposableFormulas: effects
+    using ComposableFormulas: predictor
     using StatsModels, ADTypes
     using ForwardDiff, Mooncake, ReverseDiff
     using DifferentiationInterface: gradient
@@ -187,7 +192,7 @@ end
 
     people = [(; age, place) for place in (:n, :s) for age in (:a, :b, :c)]
     formula = @formula(log(R) ~ 1 + age + (1 | place))
-    R = effects(formula, people)
+    R = predictor(formula, people)
     x = [0.2, 0.1, -0.3, -1.0, 0.5, -0.4]
     function slope(loss)
         step(i) = [j == i ? 1.0e-6 : 0.0 for j in 1:6]
@@ -208,19 +213,19 @@ end
 
     # Losses in which only some parameters are estimated.
     const PARTS = """
-    σ, z, fixed = 0.3, [0.5, -0.4], [0.2, -0.1, 0.3]
+    σ, z, intercept, coef = 0.3, [0.5, -0.4], 0.2, [-0.1, 0.3]
     losses = (
-        x -> sum(R((fixed = x[1:3], place = (σ = 0.3, z = z)))),
-        x -> sum(R((fixed = x[1:3], place = (σ = σ, z = x[5:6])))),
-        x -> sum(R((; fixed, place = (σ = exp(x[4]), z = x[5:6])))),
-        x -> sum(R((; fixed, place = (; σ = exp(x[4]), z)))),
+        x -> sum(R((intercept = x[1], coef = x[2:3], place = (σ = 0.3, z = z)))),
+        x -> sum(R((intercept = x[1], coef = x[2:3], place = (σ = σ, z = x[5:6])))),
+        x -> sum(R((; intercept, coef, place = (σ = exp(x[4]), z = x[5:6])))),
+        x -> sum(R((; intercept, coef, place = (; σ = exp(x[4]), z)))),
     )
     """
 
     function gradient_is_right(backend)
         return _succeeds(
             SETUP * """
-                parameters(x) = (fixed = x[1:3], place = (σ = exp(x[4]), z = x[5:6]))
+                parameters(x) = (intercept = x[1], coef = x[2:3], place = (σ = exp(x[4]), z = x[5:6]))
                 loss(x) = sum(abs2, R(parameters(x)))
                 right(loss, $backend) || exit(1)
                 """
@@ -233,10 +238,10 @@ end
             SETUP * PARTS * """
                 using Distributions, InferenceAdapters
                 all(loss -> $check(loss, $backend), losses) || exit(1)
-                held = effects(formula, people; priors = (; place = (; σ, z)))
+                held = predictor(formula, people; priors = (; place = (; σ, z)))
                 rows = InferenceAdapters.reconstruct_rows
-                only_fixed(x) = sum(rows(held, x[1:3]))
-                right(only_fixed, $backend) || exit(1)
+                only_coefs(x) = sum(rows(held, x[1:3]))
+                right(only_coefs, $backend) || exit(1)
                 """
         )
     end

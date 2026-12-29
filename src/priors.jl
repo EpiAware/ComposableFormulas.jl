@@ -1,13 +1,13 @@
 @doc raw"""
     priors(E)
 
-The prior of each parameter of the effects `E`, in the shape of the
+The prior of each parameter of the predictor `E`, in the shape of the
 parameters.
 
-They are on the scale of the link, and unless `effects` was given others:
+They are on the scale of the link, and unless `predictor` was given others:
 
-- `Normal(0, 1)` for a number that can take any value: each fixed effect, the
-  intercept included, and each `z`, which makes groups similar to each other.
+- `Normal(0, 1)` for a number that can take any value: the intercept, each
+  coefficient, and each `z`, which makes groups similar to each other.
 - half of a `Normal(0, 0.5)` for a number above 0, such as `σ`, how much groups
   differ.
 - `Uniform` for a number between two others.
@@ -18,16 +18,16 @@ They are on the scale of the link, and unless `effects` was given others:
 This needs Distributions.jl loaded.
 
 # Arguments
-- `E`: the effects, from [`effects`](@ref).
+- `E`: the predictor, from [`predictor`](@ref).
 
 # Examples
 
 ```jldoctest
-using ComposableFormulas: effects, priors
+using ComposableFormulas: predictor, priors
 using StatsModels, Distributions
 
 table = [(; place) for place in (:north, :south)]
-R = effects(
+R = predictor(
     @formula(log(R) ~ 1 + (1 | place)), table;
     priors = (; place = (; σ = Exponential(0.2)))
 )
@@ -53,7 +53,7 @@ _filled(each::ForEach) = fill(each.prior, each.size)
 _filled(priors::NamedTuple) = map(_filled, priors)
 
 function _priors_hint(io, err, argtypes, kwargs)
-    err.f === priors && !isempty(argtypes) && argtypes[1] <: Effects &&
+    err.f === priors && !isempty(argtypes) && argtypes[1] <: Predictor &&
         print(io, "\nRun `using Distributions` first.")
     return nothing
 end
@@ -62,7 +62,7 @@ end
 function _check_priors(priors, ps)
     priors isa NamedTuple || throw(
         ArgumentError(
-            "`priors` is a named tuple, as in `(; fixed = Normal(0, 0.5))`"
+            "`priors` is a named tuple, as in `(; coef = Normal(0, 0.5))`"
         )
     )
     return _check_names(priors, ps, "")

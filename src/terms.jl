@@ -83,12 +83,12 @@ more.
 - `data`: a named tuple of the columns of the table.
 - `known`: the same for `levels`, which can have rows that are not in the
   table, such as days to come.
-  It is the same as `data` if `effects` was given no `levels`.
+  It is the same as `data` if `predictor` was given no `levels`.
 - `group`: the name of the column after `|`.
 
 # Keyword Arguments
 - `separate`: a tuple with the names of the parameters that each group has its
-  own of, from `separate` in `effects`.
+  own of, from `separate` in `predictor`.
   It is given only if the user asks for it, and a method without this keyword
   is an error then.
 
@@ -97,7 +97,7 @@ more.
 A term that repeats every few days, with a number for each day of the cycle:
 
 ```jldoctest
-using ComposableFormulas: Parameter, effects
+using ComposableFormulas: Parameter, predictor
 using StatsModels
 
 struct Cycle
@@ -114,7 +114,7 @@ ComposableFormulas.at_rows(c::CycleTerm, data) = mod1.(data[c.column], c.period)
 ComposableFormulas.row_effects(phase::Vector{Int}, θ) = θ.height[phase]
 
 week = Cycle(7)
-R = effects(@formula(mu ~ 0 + week(day)), [(; day) for day in 6:9])
+R = predictor(@formula(mu ~ 0 + week(day)), [(; day) for day in 6:9])
 R((; week = (; height = [1, 2, 3, 4, 5, 6, 7])))
 
 # output
@@ -174,7 +174,7 @@ function parameters end
 The numbers of a term that [`row_effects`](@ref) needs for the rows of `data`,
 as an object of any type.
 
-It is called for the table given to `effects`, and again for any other table.
+It is called for the table given to `predictor`, and again for any other table.
 Throw an error that names the row if the term has no value there, such as a
 day outside those it was built with.
 Keep names and levels out of the result, as gradients run through it.

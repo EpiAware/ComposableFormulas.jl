@@ -1,7 +1,7 @@
-# The terms of this package: fixed effects, and groups that are similar to each
+# The terms of this package: coefficients, and groups that are similar to each
 # other. Both use the functions of `terms.jl`, as those of other packages do.
 
-struct Fixed
+struct Coefficients
     term::Any
     levels::Dict{Symbol, Vector}
     numeric::Vector{Symbol}
@@ -10,11 +10,12 @@ struct Fixed
     "For `qr`, a `Rotation` of the covariates."
     rotation::Any
 end
-Fixed(term, levels, numeric) = Fixed(term, levels, numeric, false, nothing)
+Coefficients(term, levels, numeric) =
+    Coefficients(term, levels, numeric, false, nothing)
 
 # The columns of a few numbers form a matrix `X`. A term with many groups would
 # fill it with zeros, so it keeps the column that each row is in.
-struct FixedNumbers{I <: Tuple}
+struct CoefficientNumbers{I <: Tuple}
     X::Matrix{Float64}
     "The column of `X` in the parameters."
     columns::Vector{Int}
@@ -22,7 +23,7 @@ struct FixedNumbers{I <: Tuple}
     indexed::I
 end
 
-# A formula with an intercept and no other fixed effect, which is one number
+# A formula with an intercept and no other coefficient, which is one number
 # for every row. Beside other columns, a column of ones in `X` is faster.
 struct InterceptAlone end
 # The same if the levels of a centred group hold the intercept.
@@ -59,7 +60,7 @@ struct GroupNumbers{W <: Union{Nothing, Vector{Float64}}}
     weight::W
 end
 
-function at_rows(p::Fixed, data)
+function at_rows(p::Coefficients, data)
     names, last = labels(p), 0
     names == ["(Intercept)"] &&
         return p.centred ? InterceptInLevels() : InterceptAlone()
@@ -81,7 +82,7 @@ function at_rows(p::Fixed, data)
     X = _matrix(small, names[columns], data)
     # The intercept is the first column.
     p.centred && fill!(view(X, :, 1), 0)
-    return FixedNumbers(X, columns, Tuple(indexed))
+    return CoefficientNumbers(X, columns, Tuple(indexed))
 end
 
 # A matrix has the faster gradients for a few columns.
@@ -188,11 +189,44 @@ function _list(values)
     return more > 0 ? "$shown and $more more" : shown
 end
 
-labels(p::Fixed) = vcat(String[], coefnames(p.term))
+labels(p::Coefficients) = vcat(String[], coefnames(p.term))
+_has_intercept(p::Coefficients) = "(Intercept)" in first(labels(p), 1)
+_slopes(p::Coefficients) = labels(p)[(1 + _has_intercept(p)):end]
+_public_labels(part) = labels(part)
+_public_labels(p::Coefficients) = _if_any(_slopes(p), _slopes(p))
+_if_any(slopes, x) = isempty(slopes) ? (;) : (; coef = x)
 labels(p::Groups) = p.levels
+
+# What the numbers of each term stand for, which a fit passes on. For the
+# coefficients that includes the group that others are compared with, as the
+# name alone would be the same for another.
+_meaning(terms::NamedTuple) = _apart(map(_meaning, terms))
+function _meaning(p::Coefficients)
+    compared = reduce(vcat, map(_compared, p.term.terms); init = String[])
+    each = labels(p) .* compared
+    return _if_any(_slopes(p), each[(1 + _has_intercept(p)):end])
+end
+_meaning(p::Union{Groups, Centred}) = labels(p)
+_meaning(part) = nothing
+function _compared(t)
+    bases = filter(!isnothing, map(_base, _factors(t)))
+    text = isempty(bases) ? "" : " (against $(join(bases, " & ")))"
+    return fill(text, width(t))
+end
+_factors(t) = Any[t]
+_factors(t::InteractionTerm) = collect(Any, t.terms)
+_base(t) = nothing
+function _base(t::CategoricalTerm)
+    column = _column_of_level(t)
+    i = findfirst(level -> column[level] == 0, t.contrasts.levels)
+    return i === nothing ? nothing : "$(t.sym): $(t.contrasts.levels[i])"
+end
 labels(p::Centred) = labels(p.groups)
 
-parameters(p::Fixed) = Parameter(length(labels(p)))
+parameters(p::Coefficients) = merge(
+    _has_intercept(p) ? (; intercept = Parameter()) : (;),
+    _if_any(_slopes(p), Parameter(length(_slopes(p))))
+)
 parameters(p::Groups) =
     (σ = _spread(p), z = Parameter(length(p.levels)))
 _spread(p::Groups) = p.separate ? Parameter(length(p.levels); lower = 0) :
@@ -202,14 +236,13 @@ parameters(p::Centred) = (
     level = Parameter(length(p.groups.levels); prior = AroundIntercept()),
 )
 
-model_priors(::Fixed) = ()
+model_priors(::Coefficients) = ()
 model_priors(::Groups) = (:z,)
 model_priors(::Centred) = (:level,)
 
 # The path to each parameter of a part whose prior is part of the model.
 function _drawn(p, name)
     said, ps = model_priors(p), parameters(p)
-    # Coefficients are one parameter, and not a named tuple.
     said === () && return []
     said === nothing && return _undrawn(p, ps, name)
     i = findfirst(!in(keys(ps)), said)
@@ -239,13 +272,54 @@ _drawn_in(terms) = [
         for path in _drawn(term, name)
 ]
 
+# == the intercept beside the slopes ==
+
+# The intercept and the slopes are one part of the formula, `coef`, and one
+# vector while the numbers are worked out, as that has the faster gradients. An
+# intercept alone is a number. The parameters have the two apart, and `coef` is
+# then the slopes. It is always the first part.
+_apart(each) = haskey(each, :coef) ? merge(each.coef, Base.tail(each)) : each
+_parameters_of(terms) = _apart(map(parameters, terms))
+
+# From the parameters to those of each part, also for sizes. Inside a term
+# whose parameters have formulas, they have an intercept and slopes as well.
+@inline _join(E, θ) = NamedTuple{keys(E.parts)}(
+    _join_all(values(E.parts), values(_in_one(θ)))
+)
+_join_all(::Tuple{}, ::Tuple{}) = ()
+_join_all(parts::Tuple, each::Tuple) = (
+    _join_part(first(parts), first(each)),
+    _join_all(Base.tail(parts), Base.tail(each))...,
+)
+_join_part(part, θ) = θ
+@inline function _in_one(θ)
+    haskey(θ, :intercept) || return θ
+    haskey(θ, :coef) ||
+        return merge((; coef = θ.intercept), Base.tail(θ))
+    coef = _stack(θ.intercept, θ.coef)
+    return merge((; coef), Base.tail(Base.tail(θ)))
+end
+_stack(intercept, slopes) = vcat(intercept, slopes)
+_stack(::Shape{0}, slopes::Shape{1}) = Shape((1 + only(slopes.size),))
+
+# And back.
+function _to_public(E, θ)
+    each = map(_split_part, E.parts, θ)
+    haskey(E.parameters, :intercept) || return each
+    haskey(E.parameters, :coef) ||
+        return merge((; intercept = each.coef), Base.tail(each))
+    intercept, coef = first(each.coef), each.coef[2:end]
+    return merge((; intercept, coef), Base.tail(each))
+end
+_split_part(part, θ) = θ
+
 # In place of a prior for `level`, as it depends on two other parameters.
 struct AroundIntercept end
 
-row_effects(::InterceptAlone, β) = only(β)
-row_effects(::InterceptInLevels, β) = zero(eltype(β))
-row_effects(p::FixedNumbers{Tuple{}}, β) = p.X * β
-function row_effects(p::FixedNumbers, β)
+row_effects(::InterceptAlone, intercept) = intercept
+row_effects(::InterceptInLevels, intercept) = zero(intercept)
+row_effects(p::CoefficientNumbers{Tuple{}}, β) = p.X * β
+function row_effects(p::CoefficientNumbers, β)
     padded = vcat(zero(eltype(β)), β)
     return _add_indexed(p.X * β[p.columns], p.indexed, padded)
 end
@@ -298,32 +372,34 @@ _read(p::Shape{1}, held::Mixed, x, i) = x[(i - 1) .+ held.at], i + only(p.size)
 
 # `held`, with what a fit works on for the parts where that is not the
 # parameters: the covariates of `qr`, and a group that is centred in part.
-_hold_changed(held, terms, priors) = NamedTuple{keys(held)}(
-    map(
-        (h, t) -> _change(h, t, priors), values(held), values(terms)
-    )
+_hold(terms, ps, priors) = NamedTuple{keys(terms)}(
+    map(keys(terms), values(terms)) do name, term
+        term isa Coefficients && return _hold_part(term, ps, priors)
+        return _hold_part(term, ps[name], _given(priors, name))
+    end
 )
-_change(held, term, priors) = held
-function _change(held, term::Centred, priors)
+_hold_part(term, ps, given) = _held(ps, given)
+function _hold_part(term::Centred, ps, given)
+    held = _held(ps, given)
     held.level === nothing && !all(term.which) || return held
     return merge(held, (; level = Mixed(term.which)))
 end
 
 # The parameters, from what a fit works on.
 function _to_parameters(E, θ)
-    haskey(θ, :fixed) || return θ
-    fixed = _turn(E.held.fixed, θ.fixed)
+    haskey(θ, :coef) || return θ
+    coef = _turn(E.held.coef, θ.coef)
     # How far the intercept is from the one at the average covariates.
-    shift = _shift(E.held.fixed, fixed, θ.fixed)
+    shift = _shift(E.held.coef, coef, θ.coef)
     each = _settle(
-        values(E.parts), values(E.held), values(θ), first(fixed), shift
+        values(E.parts), values(E.held), values(θ), first(coef), shift
     )
-    return merge(NamedTuple{keys(θ)}(each), (; fixed))
+    return merge(NamedTuple{keys(θ)}(each), (; coef))
 end
-_shift(held, fixed, x) = nothing
+_shift(held, coef, x) = nothing
 # No shift without an intercept to estimate, as a fit then has no average.
-_shift(held::Rotated, fixed, x) =
-    held.has_average ? first(fixed) - first(x) : zero(eltype(fixed))
+_shift(held::Rotated, coef, x) =
+    held.has_average ? first(coef) - first(x) : zero(eltype(coef))
 
 _settle(::Tuple{}, ::Tuple{}, ::Tuple{}, intercept, shift) = ()
 _settle(parts::Tuple, held::Tuple, each::Tuple, intercept, shift) = (
@@ -358,7 +434,7 @@ _centred_logprior(E, θ) =
 _sum_levels(::Tuple{}, ::Tuple{}, ::Tuple{}, θ) = 0.0
 _sum_levels(parts::Tuple, held::Tuple, each::Tuple, θ) =
     first(parts) isa CentredNumbers ?
-    _around(first(each), first(θ.fixed), first(held).level) :
+    _around(first(each), first(θ.coef), first(held).level) :
     _sum_levels(Base.tail(parts), Base.tail(held), Base.tail(each), θ)
 _around((; σ, level), intercept, held) =
     _normal(σ, length(level), sum(abs2, level .- intercept))

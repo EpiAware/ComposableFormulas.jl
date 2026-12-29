@@ -8,9 +8,9 @@
 # using Pkg
 # Pkg.add([
 #     PackageSpec(url = "https://github.com/EpiAware/ComposableFormulas.jl"),
-#     PackageSpec(url = "https://github.com/EpiAware/DistributionsInference.jl", rev = "5585887ce0"),
-#     PackageSpec(url = "https://github.com/EpiAware/ReproductionNumber.jl", rev = "8a0301a483"),
-#     PackageSpec(url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "3cd1b98028"),
+#     PackageSpec(url = "https://github.com/EpiAware/DistributionsInference.jl", rev = "0adf69a7111f84beac9fb0e7a3e042b51efdd9e6"),
+#     PackageSpec(url = "https://github.com/EpiAware/ReproductionNumber.jl", rev = "8a0301a4831c9a8d8531d9e946717243dcedf9b0"),
+#     PackageSpec(url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "3cd1b98028d89def103056714a21d01f64252950"),
 # ])
 # Pkg.add([
 #     "StatsModels", "Distributions", "DataFramesMeta", "AlgebraOfGraphics",
@@ -25,18 +25,18 @@
 # It takes R as a matrix, with a row for each place and a column for each day.
 # `by` arranges the numbers of a formula in that way.
 
-using ComposableFormulas: effects
+using ComposableFormulas: predictor
 using StatsModels
 using DataFramesMeta, AlgebraOfGraphics, CairoMakie
 
 days = 1:60
 table = DataFrame([(; place, day) for day in days for place in ["North", "South"]])
-R = effects(@formula(log(R) ~ 1 + place * day), table; by = (:place, :day))
-coefnames(R).fixed
+R = predictor(@formula(log(R) ~ 1 + place * day), table; by = (:place, :day))
+coefnames(R).coef
 
 # R starts at 1.4 in the North and 1.7 in the South, and falls by 0.5% and 1.2% a day.
 
-θ = (; fixed = [log(1.4), log(1.7 / 1.4), -0.005, -0.007])
+θ = (intercept = log(1.4), coef = [log(1.7 / 1.4), -0.005, -0.007])
 size(R(θ))
 
 # There are 2 places and 60 days, whatever the order of the rows in the table.
@@ -46,11 +46,11 @@ size(R(θ))
 # Give `by` a table with a row for each of them, and the matrix has a row for each in that order:
 
 groups = [(; age, place) for place in ["North", "South"] for age in ["Child", "Adult"]]
-by_group = effects(
+by_group = predictor(
     @formula(log(R) ~ 1 + age + place),
     [(; group..., day) for day in days for group in groups]; by = (groups, :day)
 )
-size(by_group((; fixed = [0.2, -0.1, 0.1])))
+size(by_group((intercept = 0.2, coef = [-0.1, 0.1])))
 
 # There are 4 groups and 60 days.
 # A group can be left out of the table, if nobody is in it.
@@ -94,10 +94,11 @@ cases = rand.(StableRNG(1), Poisson.(infections));
 
 # A slope for each day adds up over 60 days, so its prior is narrow.
 
-R = effects(
+R = predictor(
     @formula(log(R) ~ 1 + place * day), table; by = (:place, :day),
     priors = (;
-        fixed = [Normal(0, 0.5), Normal(0, 0.5), Normal(0, 0.02), Normal(0, 0.02)],
+        intercept = Normal(0, 0.5),
+        coef = [Normal(0, 0.5), Normal(0, 0.02), Normal(0, 0.02)],
     )
 );
 
