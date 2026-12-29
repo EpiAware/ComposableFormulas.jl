@@ -40,7 +40,7 @@ using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS,
 include("docstrings.jl")
 
 # `logit` is the function of LogExpFunctions, for the left side of a formula.
-# `predictor` is not exported, as Effects.jl exports the same name.
+# `predictor` is not exported, as it is a general word.
 export logit
 # `offset` is the function of StatsAPI, as other packages have it too.
 public predictor, offset, Predictor, priors, Parameter, read_term, parameters,

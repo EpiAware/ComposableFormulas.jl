@@ -185,12 +185,7 @@ function predictor(
     parts = Pair{Symbol, Any}[]
     coef === nothing || push!(parts, :coef => coef)
     for (name, part) in filter(!isnothing, own)
-        name in (:intercept, :coef) && throw(
-            ArgumentError(
-                "a term cannot be called `$name`, which is a parameter of " *
-                    "every formula. Rename the column"
-            )
-        )
+        _check_name(name)
         name in first.(parts) && throw(
             ArgumentError(
                 "two parts of the formula are called `$name`. Remove one, " *
@@ -483,9 +478,18 @@ _argument(t::Term) = t.sym
 _argument(t::ConstantTerm) = t.n
 _argument(t) = t
 
+# `coef ~ prior` could otherwise mean the column or every coefficient.
+_check_name(name) = name in (:intercept, :coef) && throw(
+    ArgumentError(
+        "a term cannot be called `$name`, which is the name of a parameter. " *
+            "Rename it"
+    )
+)
+
 # The intercept and slopes, or `nothing` for a formula with neither.
 function _coefficients(plain, known)
     isempty(plain) && push!(plain, ConstantTerm(1))
+    foreach(t -> t isa Term && _check_name(t.sym), plain)
     foreach(_check_interaction, plain)
     foreach(t -> _check_arithmetic(t, known), plain)
     columns = _group_columns(plain)
