@@ -305,6 +305,7 @@ end
 end
 
 @testitem "a group parameter can have a formula" setup = [OwnWalks] begin
+    using InferenceAdapters: parameter_rows
     f = @formula(log(R) ~ 1 + (1 | place) + (walk(day) | place))
     inner = @formula(log(σ) ~ 1 + region + bend(size) + (1 | place))
     separate = (; walk_place = (; σ = inner))
@@ -343,6 +344,12 @@ end
         priors = (; walk_place = (; σ = (; fixed = Normal(-2, 1))))
     )
     @test mean(priors(given).walk_place.σ.fixed[1]) == -2
+    labels = Dict(
+        row.name => row.labels for row in parameter_rows(E)
+    )
+    @test labels[Symbol("walk_place.σ.fixed")] ==
+        ["(Intercept)", "region: down (against region: up)"]
+    @test labels[Symbol("walk_place.σ.place.z")] == places
     @test_throws "a prior for `walk_place.σ.intercept`" effects(
         f, table; levels, separate,
         priors = (; walk_place = (; σ = (; intercept = Normal())))

@@ -728,6 +728,57 @@ end
     @test_throws "no prior of its own" with_priors(E, law)
 end
 
+@testitem "a fit is only the prior of the same parameters" setup =
+    [Fitting] begin
+    using InferenceAdapters: parameter_rows, to_parameter_distribution
+    using StableRNGs: StableRNG
+    using Turing: Turing
+
+    f = @formula(logit(p) ~ 1 + age + week + age & week + (1 | place))
+    table = [
+        (; age, week, place) for age in ("child", "adult", "old")
+            for week in 1:2 for place in ("n", "s")
+    ]
+    function law(E)
+        n = sum(length(row.value) for row in parameter_rows(E))
+        return to_parameter_distribution(E, abs.(randn(StableRNG(1), n, 50)))
+    end
+    refused(message, from, to) =
+        @test_throws message with_priors(to, law(from))
+    E = effects(f, table)
+    fixed, σ, z = parameter_rows(E)
+    @test fixed.labels == [
+        "(Intercept)", "age: adult (against age: child)",
+        "age: old (against age: child)", "week",
+        "age: adult & week (against age: child)",
+        "age: old & week (against age: child)",
+    ]
+    @test σ.labels === nothing
+    @test z.labels == ["n", "s"]
+    # Other rows are the same parameters.
+    @test with_priors(effects(E, table[1:2]), law(E)) isa Any
+    # The other places first.
+    refused("values are for n, s, and", E, effects(f, table[[2; 1; 3:12]]))
+    # `age: adult` would have the same name, and another meaning.
+    two(age) = effects(@formula(y ~ 1 + age), [(; age), (; age = "adult")])
+    @test coefnames(two("child")) == coefnames(two("old"))
+    refused("against age: child", two("child"), two("old"))
+    refused(
+        "values are for (Intercept), week",
+        effects(@formula(y ~ 1 + week), table),
+        effects(@formula(y ~ 1 + log(week)), table)
+    )
+    # Those that are left when some are held, and centred in part.
+    row(E, i) = parameter_rows(E)[i].labels
+    held = effects(f, table; priors = (; fixed = ["week" => 0]))
+    @test row(held, 1) == fixed.labels[[1, 2, 3, 5, 6]]
+    mixed = effects(f, table; centred = (; place = ["s"]))
+    @test row(mixed, 3) == ["s"]
+    @test row(mixed, 4) == ["n"]
+    every = effects(@formula(y ~ 0 + age), table)
+    @test row(every, 1) == ["age: child", "age: adult", "age: old"]
+end
+
 @testitem "parameters are read through other priors" setup = [Fitting] begin
     table = [(; a = i, b = i^2, place) for i in 1.0:6.0 for place in 1:2]
     f = @formula(y ~ 1 + a + b + (1 | place))

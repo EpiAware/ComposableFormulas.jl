@@ -190,6 +190,28 @@ end
 
 labels(p::Fixed) = vcat(String[], coefnames(p.term))
 labels(p::Groups) = p.levels
+
+# What the numbers of each term stand for, which a fit passes on. For the
+# coefficients that includes the group that others are compared with, as the
+# name alone would be the same for another.
+_meaning(terms::NamedTuple) = map(_meaning, terms)
+_meaning(p::Fixed) =
+    labels(p) .* reduce(vcat, map(_compared, p.term.terms); init = String[])
+_meaning(p::Union{Groups, Centred}) = labels(p)
+_meaning(part) = nothing
+function _compared(t)
+    bases = filter(!isnothing, map(_base, _factors(t)))
+    text = isempty(bases) ? "" : " (against $(join(bases, " & ")))"
+    return fill(text, width(t))
+end
+_factors(t) = Any[t]
+_factors(t::InteractionTerm) = collect(Any, t.terms)
+_base(t) = nothing
+function _base(t::CategoricalTerm)
+    column = _column_of_level(t)
+    i = findfirst(level -> column[level] == 0, t.contrasts.levels)
+    return i === nothing ? nothing : "$(t.sym): $(t.contrasts.levels[i])"
+end
 labels(p::Centred) = labels(p.groups)
 
 parameters(p::Fixed) = Parameter(length(labels(p)))

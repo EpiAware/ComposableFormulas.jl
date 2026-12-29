@@ -25,6 +25,9 @@ _drawn(p::Pooled, name) = [
     ]
 ]
 labels(p::Pooled) = merge(_own_labels(p.part), map(coefnames, p.formulas))
+_meaning(p::Pooled) = merge(
+    _own_labels(p.part), map(f -> _meaning(f.info.terms), p.formulas)
+)
 _own_labels(part) = (;)
 _own_labels(p::Groups) = (; z = p.levels)
 

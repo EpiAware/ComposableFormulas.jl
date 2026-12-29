@@ -9,7 +9,7 @@
 # using Pkg
 # Pkg.add([
 #     PackageSpec(url = "https://github.com/EpiAware/ComposableFormulas.jl"),
-#     PackageSpec(url = "https://github.com/EpiAware/DistributionsInference.jl", rev = "5585887ce0"),
+#     PackageSpec(url = "https://github.com/EpiAware/DistributionsInference.jl", rev = "0adf69a711"),
 # ])
 # Pkg.add([
 #     "StatsModels", "Distributions", "DataFramesMeta", "AlgebraOfGraphics",
@@ -163,7 +163,6 @@ draw(
 # `to_wren(with_priors(risk, law), more_deaths; loglik)` then starts from it.
 # Both functions are from InferenceAdapters.
 #
-# - The next formula has to have the same `coefnames`, as the numbers are matched by their place.
 # - The distribution is a normal approximation.
 #   With groups it is too narrow: in our test the interval of `σ` was about 30% shorter than from both sets of data in one fit.
 #   Fit all the data at once where you can.

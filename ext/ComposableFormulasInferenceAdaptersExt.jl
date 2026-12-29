@@ -7,7 +7,7 @@ module ComposableFormulasInferenceAdaptersExt
 
 using ComposableFormulas: AroundIntercept, Effects, ForEach, Mixed, Parameter,
     PartlyHeld, Rotated, _centred_logprior, _drawn_in, _filled, _is_centred,
-    _priors_given, _turn_back, _unflatten, coefnames
+    _meaning, _priors_given, _turn_back, _unflatten, coefnames
 using Distributions: Distribution, Normal, UnivariateDistribution, insupport,
     logpdf, mean, median, product_distribution
 using LinearAlgebra: logabsdet
@@ -19,7 +19,9 @@ import InferenceAdapters: estimated_rows, extra_logprior,
 # and the covariates of `qr`.
 parameter_rows(E::Effects) =
     mapreduce(row -> _worked_on(E, row), vcat, _parameters(E))
-_parameters(E) = _rows((), _priors_given(E), E.info.parameters)
+_parameters(E) = _rows(
+    (), _priors_given(E), E.info.parameters, _meaning(E.info.terms)
+)
 
 # A row with no prior of its own is estimated if `extra_logprior` has one.
 function estimated_rows(E::Effects)
@@ -80,8 +82,11 @@ function _split(mixed, group, row)
     z = (;
         name = Symbol(group, ".z"), value = zeros(k),
         prior = Normal(0, 1), support = (-Inf, Inf),
+        labels = row.labels[mixed.centred .== 0],
     )
-    return n == 0 ? [z] : [(; row..., value = zeros(n)), z]
+    n == 0 && return [z]
+    labels = row.labels[mixed.centred .== 1]
+    return [(; row..., value = zeros(n), labels), z]
 end
 
 # For `fixed`, the coefficients that are estimated, and turned for `qr`. The
@@ -92,10 +97,13 @@ function _worked_on(E, row, held::Union{PartlyHeld, Rotated})
     value = _centre(given)
     _is_rotated(E) || return (;
         row..., name = :fixed_estimated, value, prior = _joint(given),
+        labels = _estimated(held, row.labels),
     )
     _check_no_limits(given, _estimated(held, names))
     value = _turn_back(_rotation(E), value)
-    return (; row..., name = :fixed_rotated, value, prior = nothing)
+    return (;
+        row..., name = :fixed_rotated, value, prior = nothing, labels = nothing,
+    )
 end
 # If the others were all left to the default, it is one prior for them all.
 _estimated_priors(E, held) = _priors_given(E).fixed
@@ -175,14 +183,18 @@ function to_parameter_distribution(E::Effects, chain; kwargs...)
     )
 end
 
-_rows(name, priors::NamedTuple, ps::NamedTuple) = reduce(
-    vcat, _rows((name..., k), priors[k], ps[k]) for k in keys(ps)
+_rows(name, priors::NamedTuple, ps::NamedTuple, labels) = reduce(
+    vcat, _rows((name..., k), priors[k], ps[k], _labels_of(labels, k))
+        for k in keys(ps)
 )
-function _rows(name, prior, p::Parameter)
+_labels_of(labels, k) = labels
+_labels_of(labels::NamedTuple, k) = get(labels, k, nothing)
+function _rows(name, prior, p::Parameter, labels)
     return [
         (;
             name = Symbol(join(name, ".")), value = _value(prior, p),
             prior = _joint(prior), support = (p.lower, p.upper),
+            labels = p isa Parameter{0} ? nothing : labels,
         ),
     ]
 end
