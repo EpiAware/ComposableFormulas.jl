@@ -36,7 +36,7 @@ ComposedDistributions = {rev = "b7e1e9c8cfa4c7c169b2227028089cbf1849c1b1", url =
 ConvolvedDistributions = {rev = "50dd8aceaec2e9a1fd80be0920699bbb970940a7", url = "https://github.com/EpiAware/ConvolvedDistributions.jl"}
 EpiAwareADTools = {rev = "a86c2d625f596aa5c1ce34a2812d2cd71fc99a2b", url = "https://github.com/EpiAware/EpiAwareADTools.jl"}
 EpiAwarePackageTools = {rev = "3997689fd3c72a1757cfa03c8ff10edfbc2a86bc", url = "https://github.com/EpiAware/EpiAwarePackageTools.jl"}
-InferenceAdapters = {rev = "6a7a55670a5fa1e20171b0e11e71ac56a98911ac", url = "https://github.com/EpiAware/DistributionsInference.jl"}
+InferenceAdapters = {rev = "5585887ce0348f977a2e7831dfb29d3755f330ca", url = "https://github.com/EpiAware/DistributionsInference.jl"}
 ReproductionNumber = {rev = "8a0301a4831c9a8d8531d9e946717243dcedf9b0", url = "https://github.com/EpiAware/ReproductionNumber.jl"}
 
 [compat]

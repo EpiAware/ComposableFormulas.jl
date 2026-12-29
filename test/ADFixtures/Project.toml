@@ -6,8 +6,6 @@ version = "0.1.0"
 [deps]
 ADTypes = "47edcb42-4c32-4615-8424-f2b9edc5f35b"
 ComposableFormulas = "a3e041cd-1912-4d1f-8f0b-838257b18f18"
-ComposedDistributions = "2f642b71-32a9-4f47-97c4-6deb7517f7a7"
-ConvolvedDistributions = "f5b942c9-bc5b-4664-8486-7f531bb06742"
 DifferentiationInterface = "a0c0ee7d-e4b9-4e03-894e-1c5f64a51d63"
 DifferentiationInterfaceTest = "a82114a7-5aa3-49a8-9643-716bb13727a3"
 Distributions = "31c24e10-a181-5473-b8eb-7969acd0382f"
@@ -21,15 +19,11 @@ StatsModels = "3eaba693-59b7-5ba5-a881-562e759f1c8d"
 
 [sources]
 ComposableFormulas = {path = "../.."}
-ComposedDistributions = {rev = "b7e1e9c8cfa4c7c169b2227028089cbf1849c1b1", url = "https://github.com/EpiAware/ComposedDistributions.jl"}
-ConvolvedDistributions = {rev = "50dd8aceaec2e9a1fd80be0920699bbb970940a7", url = "https://github.com/EpiAware/ConvolvedDistributions.jl"}
 EpiAwareADTools = {rev = "a86c2d625f596aa5c1ce34a2812d2cd71fc99a2b", url = "https://github.com/EpiAware/EpiAwareADTools.jl"}
-InferenceAdapters = {rev = "6a7a55670a5fa1e20171b0e11e71ac56a98911ac", url = "https://github.com/EpiAware/DistributionsInference.jl"}
+InferenceAdapters = {rev = "5585887ce0348f977a2e7831dfb29d3755f330ca", url = "https://github.com/EpiAware/DistributionsInference.jl"}
 
 [compat]
 ADTypes = "1"
-ComposedDistributions = "0.2"
-ConvolvedDistributions = "0.5"
 DifferentiationInterface = "0.6, 0.7"
 DifferentiationInterfaceTest = "0.9, 0.10, 0.11"
 Distributions = "0.25"
