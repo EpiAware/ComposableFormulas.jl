@@ -9,35 +9,37 @@ Documentation for `ComposableFormulas`'s internal interface.
     - [Internal API](internals#Internal-API)
 
 ## Index
-- [`StatsAPI.coefnames`](#StatsAPI.coefnames-Tuple{ComposableFormulas.Effects})
+- [`StatsAPI.coefnames`](#StatsAPI.coefnames-Tuple{ComposableFormulas.Predictor})
 
 ## Internal API
 
 StatsAPI.coefnames
 
 ```julia
-coefnames(E::ComposableFormulas.Effects) -> NamedTuple
+coefnames(E::ComposableFormulas.Predictor) -> Any
 
 ```
 
-The names of the parameters of `E`, a named tuple with an entry for each part of the formula.
+The names of the coefficients and groups of `E`, a named tuple.
+
+`coef` has a name for each coefficient, other than the intercept.
 
 For a group such as `(1 | place)` they are the values of `place`, in the order of `place.z`.
 
 **Arguments**
-- `E`: the effects, from [`effects`](/lib/public#ComposableFormulas.effects).
+- `E`: the predictor, from [`predictor`](/lib/public#ComposableFormulas.predictor).
 
 **Examples**
 
 ```julia
-using ComposableFormulas: effects
+using ComposableFormulas: predictor
 using StatsModels
 
 table = [(age = :child, place = :north), (age = :adult, place = :south)]
-R = effects(@formula(log(R) ~ 1 + age + (1 | place)), table)
+R = predictor(@formula(log(R) ~ 1 + age + (1 | place)), table)
 coefnames(R)
 
 # output
 
-(fixed = ["(Intercept)", "age: adult"], place = [:north, :south])
+(coef = ["age: adult"], place = [:north, :south])
 ```

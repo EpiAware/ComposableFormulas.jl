@@ -10,16 +10,16 @@ Repository: https://github.com/EpiAware/ComposableFormulas.jl. Load only the ind
 
 Full signatures and docstrings live in [Public API](lib/public.md) or via `@doc ComposableFormulas.<symbol>`.
 
-- `Effects`: The effects that `effects` builds from a formula and a table: a function from parameters to one number for each row.
 - `Parameter`: The size and range of one parameter of a term.
+- `Predictor`: What `predictor` builds from a formula and a table: a function from parameters to one number for each row.
 - `at_rows`: The numbers of a term that `row_effects` needs for the rows of `data`, as an object of any type.
-- `effects`: The effects that a formula describes, as a function from parameters to one number for each row of `table`, in the order of its rows.
 - `labels`: What `coefnames` says about a term, such as the days it covers.
 - `logit`: The log odds of a share `p`, for the left side of a formula whose values lie between 0 and 1, from LogExpFunctions.jl.
 - `model_priors`: The names of the parameters of a term whose prior is part of the model, a tuple.
 - `offset`: A known number for each row, added on the scale of the link, for the right side of a formula.
 - `parameters`: The parameters of a term, a named tuple of `Parameter`s.
-- `priors`: The prior of each parameter of the effects `E`, in the shape of the parameters.
+- `predictor`: The predictor that a formula describes, a function from parameters to one number for each row of `table`, in the order of its rows.
+- `priors`: The prior of each parameter of the predictor `E`, in the shape of the parameters.
 - `read_term`: Read the term `model(week)` of a formula, or `(model(week) | place)`, and return an object that describes it.
 - `row_effects`: The effect of a term in each row, a vector.
 
@@ -47,9 +47,9 @@ Full signatures and docstrings live in [Public API](lib/public.md) or via `@doc 
 - [Public API](lib/public.md): Full public API reference for ComposableFormulas.jl.
 - [Internal API](lib/internals.md): Internal implementation documentation for ComposableFormulas.jl.
 - [Distributions](extensions/distributions.md): Gives each parameter of a formula a prior, as a Distributions.jl distribution.
-- [Distributions + InferenceAdapters](extensions/inference-adapters.md): Lets InferenceAdapters.jl fit a formula: `to_logdensity`, `to_wren` and `to_turing` take effects in place of a distribution, and the likelihood receives the number for each row.
+- [Distributions + InferenceAdapters](extensions/inference-adapters.md): Lets InferenceAdapters.jl fit a formula: `to_logdensity`, `to_wren` and `to_turing` take a predictor in place of a distribution, and the likelihood receives the number for each row.
 - [EnzymeCore](extensions/enzyme-core.md): Stops Enzyme.jl in forward mode where it has taken a constant parameter for its own derivative, as the gradient would be wrong.
-- [Mooncake](extensions/mooncake.md): Marks the names and levels that effects were built from as constant for Mooncake.jl, so that a gradient does no work for them.
+- [Mooncake](extensions/mooncake.md): Marks the names and levels that a predictor was built from as constant for Mooncake.jl, so that a gradient does no work for them.
 
 ## Benchmarks
 
