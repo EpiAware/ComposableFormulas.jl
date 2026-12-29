@@ -45,8 +45,6 @@ pages = [
         "Public API" => "lib/public.md",
         "Internal API" => "lib/internals.md",
         "Extensions" => [
-            "Distributions" => "extensions/distributions.md",
-            "Distributions + InferenceAdapters" => "extensions/inference-adapters.md",
             "EnzymeCore" => "extensions/enzyme-core.md",
             "Mooncake" => "extensions/mooncake.md",
         ],

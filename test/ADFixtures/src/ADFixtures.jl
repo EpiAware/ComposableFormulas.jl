@@ -14,7 +14,7 @@ import ForwardDiff, ReverseDiff, Enzyme, Mooncake
 using ComposableFormulas: ComposableFormulas, Parameter, logit, offset,
     predictor
 using Distributions: Binomial, Laplace, Normal, TDist, logpdf, truncated
-using InferenceAdapters: logdensity, to_logdensity
+using InferenceAdapters: Level, uncertain, logdensity, to_logdensity
 using StatsModels: @formula
 
 export scenarios, backends, broken_scenario_names,
@@ -110,11 +110,10 @@ deaths_score(p, deaths) = sum(logpdf.(Binomial.(10, p), deaths))
 const POSTERIOR = to_logdensity(RISK, DEATHS; loglik = deaths_score)
 posterior(x) = logdensity(POSTERIOR, x)
 const PARTLY = to_logdensity(
-    predictor(
-        @formula(logit(p) ~ 1 + age + (1 | place) + (week | place)), TABLE;
-        priors = (
-            place = (; z = [0.5, -0.2, 0.1]), week_place = (; σ = 0.3),
-        )
+    uncertain(
+        predictor(
+            @formula(logit(p) ~ 1 + age + (1 | place) + (week | place)), TABLE
+        ); intercept = -0.4, week_place = (; σ = 0.3)
     ), DEATHS; loglik = deaths_score
 )
 partly(x) = logdensity(PARTLY, x)
@@ -126,19 +125,18 @@ const CENTRED = to_logdensity(
     ), DEATHS; loglik = deaths_score
 )
 centred(x) = logdensity(CENTRED, x)
-# The same with one place centred, and with `σ` or the slopes held fixed.
-mixed_problem(; priors = (;)) = to_logdensity(
-    predictor(
-        @formula(logit(p) ~ 1 + age + (1 | place) + (week | place)), TABLE;
-        centred = (; place = [TABLE[1].place]), priors
-    ), DEATHS; loglik = deaths_score
+# The same with one place centred, and with each `σ` held.
+const MIXED_EFFECTS = predictor(
+    @formula(logit(p) ~ 1 + age + (1 | place) + (week | place)), TABLE;
+    centred = (; place = [TABLE[1].place])
 )
-const MIXED = mixed_problem()
+const MIXED =
+    to_logdensity(MIXED_EFFECTS, DEATHS; loglik = deaths_score)
 mixed(x) = logdensity(MIXED, x)
-const MIXED_PARTLY = mixed_problem(;
-    priors = (
-        place = (; σ = 0.4), week_place = (σ = 0.3, z = [0.5, -0.2, 0.1]),
-    )
+const MIXED_PARTLY = to_logdensity(
+    uncertain(
+        MIXED_EFFECTS; place = (; σ = 0.4), week_place = (; σ = 0.3)
+    ), DEATHS; loglik = deaths_score
 )
 mixed_partly(x) = logdensity(MIXED_PARTLY, x)
 # Covariates that a fit turns into uncorrelated ones, with every number fitted,
@@ -153,8 +151,11 @@ const TURNED = turned_problem()
 turned(x) = logdensity(TURNED, x)
 const TURNED_CENTRED = turned_problem(; centred = :place)
 turned_centred(x) = logdensity(TURNED_CENTRED, x)
-const TURNED_PARTLY = turned_problem(;
-    centred = (; place = [TABLE[1].place]), priors = (; place = (; σ = 0.4))
+const TURNED_PARTLY = to_logdensity(
+    uncertain(
+        turned_effects(; centred = (; place = [TABLE[1].place]));
+        place = (; σ = 0.4)
+    ), DEATHS; loglik = deaths_score
 )
 turned_partly(x) = logdensity(TURNED_PARTLY, x)
 # A regression with no priors.
@@ -167,9 +168,9 @@ no_priors(x) = logdensity(NO_PRIORS, x)
 # One prior for several numbers.
 const T_PRIOR = 2.5 * TDist(3)
 with_t_prior(formula; keywords...) = to_logdensity(
-    predictor(
-        formula, TABLE; priors = (; intercept = T_PRIOR, coef = T_PRIOR),
-        keywords...
+    uncertain(
+        predictor(formula, TABLE; keywords...),
+        :intercept => T_PRIOR, :coef => T_PRIOR
     ), DEATHS; loglik = deaths_score
 )
 const ONE_PRIOR = with_t_prior(@formula(logit(p) ~ 1 + age + week))
@@ -179,27 +180,29 @@ const ONE_PRIOR_TURNED =
 one_prior_turned(x) = logdensity(ONE_PRIOR_TURNED, x)
 # A prior of another type for the intercept, by itself, and for the slopes, with
 # one held and one that cannot go below 0.
-own_priors(coef; keywords...) = to_logdensity(
-    predictor(
-        @formula(logit(p) ~ 1 + age + week + log(1 + week)), TABLE;
-        priors = (; intercept = T_PRIOR, coef), keywords...
+own_priors(given...; keywords...) = to_logdensity(
+    uncertain(
+        predictor(
+            @formula(logit(p) ~ 1 + age + week + log(1 + week)), TABLE;
+            keywords...
+        ), :intercept => T_PRIOR, given...
     ), DEATHS; loglik = deaths_score
 )
-const OWN_INTERCEPT = own_priors(Normal(0, 2))
+const OWN_INTERCEPT = own_priors(:coef => Normal(0, 2))
 own_intercept(x) = logdensity(OWN_INTERCEPT, x)
-const OWN_SLOPES = own_priors(["week" => T_PRIOR, "log(1 + week)" => Laplace()])
+const OWN_SLOPES = own_priors(:week => T_PRIOR, "log(1 + week)" => Laplace())
 own_slopes(x) = logdensity(OWN_SLOPES, x)
 const OWN_LIMITED = own_priors(
-    ["age: adult" => 0.5, "week" => truncated(Normal(); lower = 0)]
+    Level(:age, :adult) => 0.5, :week => truncated(Normal(); lower = 0)
 )
 own_limited(x) = logdensity(OWN_LIMITED, x)
-const OWN_TURNED = own_priors(["week" => T_PRIOR]; qr = true)
+const OWN_TURNED = own_priors(:week => T_PRIOR; qr = true)
 own_turned(x) = logdensity(OWN_TURNED, x)
 
 # One coefficient held at a number, without and with `qr`.
-held_effects(; keywords...) = predictor(
-    @formula(logit(p) ~ 1 + age + week + log(1 + week) + (1 | place)), TABLE;
-    priors = (; coef = ["age: adult" => 0.5]), keywords...
+held_effects(; keywords...) =
+    uncertain(
+    turned_effects(; qr = false, keywords...), Level(:age, :adult) => 0.5
 )
 held_problem(; keywords...) =
     to_logdensity(held_effects(; keywords...), DEATHS; loglik = deaths_score)
@@ -310,7 +313,7 @@ function problems()
         (name = "posterior, centred in part", f = mixed, x = abs.(start(10))),
         (
             name = "posterior, centred in part, some fixed", f = mixed_partly,
-            x = start(5),
+            x = start(8),
         ),
         (name = "posterior, one held", f = one_held, x = abs.(start(7))),
         (
@@ -367,7 +370,7 @@ function problems()
             name = "intercept alone, in the levels beside a walk",
             f = alone_centred, x = abs.(start(20) / 3),
         ),
-        (name = "posterior, some fixed", f = partly, x = abs.(start(6))),
+        (name = "posterior, some fixed", f = partly, x = abs.(start(8))),
     ]
 end
 

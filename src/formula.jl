@@ -34,7 +34,22 @@ The values of a group are in the order they first appear in `levels`, and a
 coefficient compares each with the first.
 A column after `|` holds groups whatever its type.
 
-To estimate only some of the parameters, hold the others fixed with `priors`.
+Every parameter has a prior for a fit, which `priors(E)` lists, and
+`@uncertain` gives a copy with others, or with numbers that are known.
+Both are from InferenceAdapters.jl.
+They use the names of the formula, as in `age["old"]` for one coefficient and
+`place.σ` for a group.
+The priors are on the scale of the link, and unless you change them:
+
+- `Normal(0, 1)` for a number that can take any value: the intercept, each
+  coefficient, and each `z`, which makes groups similar to each other.
+- half of a `Normal(0, 0.5)` for a number above 0, such as `σ`, how much groups
+  differ.
+- `Uniform` for a number between two others.
+- the one that a term of another package gives, if it has its own.
+
+The `z` and `level` of a group are part of the model, so their priors are not
+listed and cannot be changed.
 With Enzyme, a function that holds a predictor in a local variable needs
 `AutoEnzyme(; function_annotation = Enzyme.Const)`, as one that holds any
 other array does.
@@ -57,15 +72,6 @@ vector.
 # Keyword Arguments
 - `levels`: a table with every value each group can take, for when `table`
   may not have them all.
-- `priors`: priors for a fit, in place of those that [`priors`](@ref) gives.
-  They have the names of the parameters, as in
-  `(coef = Normal(0, 0.5), place = (; σ = Exponential(0.2)))`.
-  `coef` is every coefficient other than the intercept.
-  A number in place of a distribution holds that parameter fixed.
-  To name coefficients, use pairs, as in
-  `coef = ["day: sunday" => 0, "x" => Normal(0, 0.5)]`, where the others keep
-  their default prior.
-  The chain itself then has `coef_estimated`, those that are not held.
 - `by`: columns to arrange the numbers by, as in `by = (:place, :day)`, which
   gives a matrix with a row for each place and a column for each day.
   Numbers and dates go from first to last, and groups are in the order they
@@ -153,6 +159,29 @@ R((; coef = [10, 20, 1]))
  21.0  22.0  23.0
 ```
 
+With another prior and a known number:
+
+```jldoctest
+using ComposableFormulas: predictor
+using Distributions, StatsModels
+using InferenceAdapters: @uncertain, priors
+
+people = [(; age, place) for place in (:n, :s) for age in (:child, :adult)]
+R = predictor(@formula(log(R) ~ 1 + age + (1 | place)), people)
+priors(
+    @uncertain R begin
+        age[:adult] ~ Normal(0, 0.5)
+        place.σ = 0.2
+    end
+)
+
+# output
+
+intercept ~ Normal(0.0, 1.0)    # default
+age[:adult] ~ Normal(0.0, 0.5)
+place.σ = 0.2
+```
+
 The same predictor for one person:
 
 ```jldoctest
@@ -169,7 +198,7 @@ predictor(R, (; age = :adult))((intercept = 0.0, coef = [log(2)]))
 ```
 """
 function predictor(
-        formula::FormulaTerm, table; levels = table, priors = (;), by = nothing,
+        formula::FormulaTerm, table; levels = table, by = nothing,
         centred = nothing, separate = (;), qr = false
     )
     inverse = _inverse_link(formula.lhs)
@@ -202,10 +231,9 @@ function predictor(
     )
     terms = _pool(NamedTuple(parts), apart, groups, table, levels)
     terms = _centre(terms, centred, data)
-    priors = _in_order(priors, terms)
-    _asks_for(qr) && (terms = _rotate(terms, priors, data))
+    _asks_for(qr) && (terms = _rotate(terms, (;), data))
     return _predictor(
-        terms, inverse, formula, table, priors, by, centred, separate, qr
+        terms, inverse, formula, table, (;), by, centred, separate, qr
     )
 end
 

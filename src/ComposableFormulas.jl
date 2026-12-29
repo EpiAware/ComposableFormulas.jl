@@ -21,15 +21,22 @@ module ComposableFormulas
 # Module-scope `using` and `import` statements live here, not in the
 # included files.
 using Dates: TimeType
+using Distributions: Distributions, Normal, Uniform, UnivariateDistribution,
+    logpdf, quantile, truncated
+using InferenceAdapters: InferenceAdapters, Cell, Level
+import InferenceAdapters: estimated_rows, extra_logprior, extra_prior_state,
+    named_rows, parameter_rows, path_hint, reconstruct_rows,
+    reported_parameters, to_parameter_distribution, value_paths,
+    with_named_rows
 using InverseFunctions: NoInverse, inverse
-using LinearAlgebra: UpperTriangular, norm, qr
+using LinearAlgebra: UpperTriangular, logabsdet, norm, qr
 using LogExpFunctions: logit
 using Statistics: mean, median, std, var
 using StatsAPI: offset
-using StatsModels: CategoricalTerm, ConstantTerm, DummyCoding, FormulaTerm,
-    FunctionTerm, InteractionTerm, InterceptTerm, MatrixTerm, StatisticalModel,
-    StatsModels, Term, apply_schema, coefnames, modelcols, schema, terms, width,
-    @formula
+using StatsModels: CategoricalTerm, ConstantTerm, ContinuousTerm, DummyCoding,
+    FormulaTerm, FunctionTerm, InteractionTerm, InterceptTerm, MatrixTerm,
+    StatisticalModel, StatsModels, Term, apply_schema, coefnames, modelcols,
+    schema, terms, width, @formula
 using Tables: Tables
 using PrecompileTools: @compile_workload, @setup_workload
 using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS,
@@ -43,7 +50,7 @@ include("docstrings.jl")
 # `predictor` is not exported, as it is a general word.
 export logit
 # `offset` is the function of StatsAPI, as other packages have it too.
-public predictor, offset, Predictor, priors, Parameter, read_term, parameters,
+public predictor, offset, Predictor, Parameter, read_term, parameters,
     at_rows, row_effects, labels, model_priors
 
 include("terms.jl")
@@ -56,13 +63,9 @@ include("predictor.jl")
 include("pooled.jl")
 include("formula.jl")
 include("priors.jl")
+include("fit.jl")
+include("names.jl")
 include("show.jl")
 include("precompile.jl")
-
-# Point a `priors` MethodError at the package that defines it.
-function __init__()
-    Base.Experimental.register_error_hint(_priors_hint, MethodError)
-    return nothing
-end
 
 end # module ComposableFormulas

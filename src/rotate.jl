@@ -12,38 +12,43 @@ struct Rotation
     turn::Matrix{Float64}
     "Whether the intercept is the one at the average covariates."
     has_average::Bool
+    "The table, for when other coefficients are held."
+    source::Any
 end
 
 function _rotate(parts, priors, data)
-    all_coefs = get(parts, :coef, nothing)
-    names = all_coefs === nothing ? String[] : labels(all_coefs)
-    columns = all_coefs === nothing ? Int[] : _covariates(all_coefs.term.terms)
-    is_free = all_coefs === nothing ? Bool[] : _is_free(all_coefs, priors)
-    get(priors, :coef, nothing) isa AbstractArray{<:Real} && throw(
-        ArgumentError(
-            "`qr` changes how `coef` is estimated, and `priors` holds it " *
-                "at numbers. Leave out `qr`"
-        )
-    )
-    filter!(j -> is_free[j], columns)
-    length(columns) > 1 || throw(
-        ArgumentError(
-            "`qr` is for two or more covariates that are numbers, and the " *
-                "formula has $(length(columns)) to estimate. Leave it out"
-        )
-    )
-    numbers = at_rows(all_coefs, data)
+    coef = get(parts, :coef, nothing)
+    columns = coef === nothing ? Int[] : _covariates(coef.term.terms)
+    _check_covariates(length(columns))
+    numbers = at_rows(coef, data)
     X = numbers.X[:, indexin(columns, numbers.columns)]
+    return _rotate_with(parts, priors, (; columns, X))
+end
+_rotate(parts, priors) =
+    _rotate_with(parts, priors, parts.coef.rotation.source)
+function _rotate_with(parts, priors, source)
+    (; term, levels, numeric, centred) = parts.coef
+    names, is_free = labels(parts.coef), _is_free(parts.coef, priors)
+    kept = is_free[source.columns]
+    _check_covariates(count(kept))
+    columns = source.columns[kept]
     has_intercept = first(names) == "(Intercept)" && first(is_free)
-    rotation = _rotation(
-        X, cumsum(is_free)[columns], names[columns], has_intercept
+    rotation = Rotation(
+        _rotation(
+            source.X[:, kept], cumsum(is_free)[columns], names[columns],
+            has_intercept
+        )..., source
     )
-    (; term, levels, numeric, centred) = all_coefs
     return merge(
-        parts,
-        (; coef = Coefficients(term, levels, numeric, centred, rotation))
+        parts, (; coef = Coefficients(term, levels, numeric, centred, rotation))
     )
 end
+_check_covariates(n) = n > 1 || throw(
+    ArgumentError(
+        "`qr` is for two or more covariates that are numbers, and the " *
+            "formula has $n to estimate. Leave it out"
+    )
+)
 
 function _rotation(X, columns, names, has_intercept)
     n, k = size(X)
@@ -61,10 +66,8 @@ function _rotation(X, columns, names, has_intercept)
         )
     end
     turn = inv(UpperTriangular(R)) .* sqrt(n)
-    has_intercept || return Rotation(columns, turn, false)
-    return Rotation(
-        [1; columns], [1.0 -average * turn; zeros(k) turn], true
-    )
+    has_intercept || return columns, turn, false
+    return [1; columns], [1.0 -average * turn; zeros(k) turn], true
 end
 
 # The columns of the terms that only hold numbers.

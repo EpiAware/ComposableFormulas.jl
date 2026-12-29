@@ -30,7 +30,7 @@ Wren = "bcabdda7-19af-429b-97ac-a6b557ca0f6c"
 ComposableFormulas = {path = ".."}
 EpiAwareADTools = {rev = "a86c2d625f596aa5c1ce34a2812d2cd71fc99a2b", url = "https://github.com/EpiAware/EpiAwareADTools.jl"}
 EpiAwarePackageTools = {rev = "3997689fd3c72a1757cfa03c8ff10edfbc2a86bc", url = "https://github.com/EpiAware/EpiAwarePackageTools.jl"}
-InferenceAdapters = {rev = "18ba246b3da2202d4c08a44c20949eb6c58a4413", url = "https://github.com/EpiAware/DistributionsInference.jl"}
+InferenceAdapters = {rev = "f77e651d804a3fe9db9ab409383366f2db394e81", url = "https://github.com/EpiAware/DistributionsInference.jl"}
 
 [compat]
 ADTypes = "1"
