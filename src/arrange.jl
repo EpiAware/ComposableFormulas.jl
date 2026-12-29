@@ -13,21 +13,73 @@ _arrange(::AsNumber, x) = only(x)
 _arrange(a::AsArray{<:Any, Nothing}, x) = reshape(x, a.size)
 _arrange(a::AsArray, x) = reshape(x[a.order], a.size)
 
-_arrangement(::Nothing, data) = AsRows()
-_arrangement(by::Symbol, data) = _arrangement((by,), data)
-function _arrangement(by::Tuple{Vararg{Symbol}}, data)
-    allunique(by) && !isempty(by) || throw(
-        ArgumentError("`by` needs one or more different columns, and got $by")
+# `by` as a tuple of sides. Each is the name of a column, or a table with a row
+# for each group, whose columns are copied so that the order cannot change.
+_sides(::Nothing) = nothing
+_sides(by::Symbol) = (by,)
+function _sides(by::Tuple)
+    isempty(by) && _throw_by()
+    sides = map(_side, by)
+    names = _by_columns(sides)
+    allunique(names) || throw(
+        ArgumentError(
+            "`by` needs different columns, and has " * _list(names)
+        )
     )
-    known = map(k -> _in_order(data[k]), by)
-    places = map((k, l) -> _level(l, data[k], k), by, known)
-    size = map(length, known)
+    return sides
+end
+_sides(by) = _throw_by()
+_throw_by() = throw(
+    ArgumentError(
+        "`by` is a tuple of columns, as in `by = (:place, :day)`. A table " *
+            "with a row for each group can be one of them, as in " *
+            "`by = (groups, :day)`"
+    )
+)
+_side(name::Symbol) = name
+function _side(table)
+    Tables.istable(table) || _throw_by()
+    given = Tables.columntable(table)
+    isempty(given) &&
+        throw(ArgumentError("the table of groups in `by` has no columns"))
+    all(x -> x isa AbstractVector, given) || _throw_by()
+    columns = map(collect, given)
+    rows, index = _tuples(columns), _index_of(columns)
+    i = findfirst(i -> index[rows[i]] != i, eachindex(rows))
+    i === nothing || throw(
+        ArgumentError(
+            "the table of groups in `by` has $(_group_text(columns, i)) " *
+                "twice. It needs one row for each group"
+        )
+    )
+    return columns
+end
+_tuples(columns) = collect(zip(values(columns)...))
+# Of the first row, if one is there twice.
+function _index_of(columns)
+    index = Dict{Any, Int}()
+    foreach(((i, row),) -> get!(index, row, i), pairs(_tuples(columns)))
+    return index
+end
+_group_text(columns, i) =
+    join(("`$k = $(x[i])`" for (k, x) in pairs(columns)), ", ")
+
+_by_columns(::Nothing) = ()
+_by_columns(sides) = Symbol[
+    k for side in sides for k in (side isa Symbol ? (side,) : keys(side))
+]
+
+_arrangement(::Nothing, data) = AsRows()
+function _arrangement(sides::Tuple, data)
+    each = map(side -> _places(side, data), sides)
+    places, size = map(first, each), map(e -> length(last(e)), each)
+    text(at) = join((e[2][i] for (e, i) in zip(each, at)), ", ")
     order = zeros(Int, size)
     for (i, at) in enumerate(zip(places...))
         order[at...] == 0 || throw(
             ArgumentError(
-                "rows $(order[at...]) and $i are both for " *
-                    _place_text(by, known, at) * ". `by` needs one row for each"
+                "rows $(order[at...]) and $i are both for $(text(at)). `by` " *
+                    "needs one row for each"
             )
         )
         order[at...] = i
@@ -35,24 +87,37 @@ function _arrangement(by::Tuple{Vararg{Symbol}}, data)
     gap = findfirst(iszero, order)
     gap === nothing || throw(
         ArgumentError(
-            "there is no row for " * _place_text(by, known, Tuple(gap)) *
-                ". `by` needs one row for each"
+            "there is no row for $(text(Tuple(gap))). `by` needs one row " *
+                "for each"
         )
     )
     rows = vec(order)
     return AsArray(issorted(rows) ? nothing : rows, size)
 end
-_arrangement(by, data) = throw(
-    ArgumentError("`by` is a tuple of columns, as in `by = (:place, :day)`")
-)
+
+# The place of each row along one side, and what each place is.
+function _places(name::Symbol, data)
+    known = _in_order(data[name])
+    return _level(known, data[name], name), ["`$name = $l`" for l in known]
+end
+function _places(groups::NamedTuple, data)
+    index = _index_of(groups)
+    rows = _tuples(data[keys(groups)])
+    i = findfirst(r -> !haskey(index, r), rows)
+    i === nothing || throw(
+        ArgumentError(
+            "row $i is for $(_group_text(data[keys(groups)], i)), which is " *
+                "not in the table of groups in `by`"
+        )
+    )
+    return Int[index[r] for r in rows],
+        [_group_text(groups, i) for i in 1:length(index)]
+end
 
 # Numbers and dates go from the first to the last, and groups stay in the order
 # they appear in.
 _in_order(x::AbstractVector{<:Union{Real, TimeType}}) = sort(unique(x))
 _in_order(x) = unique(x)
-
-_place_text(by, known, at) =
-    join(("`$k = $(l[i])`" for (k, l, i) in zip(by, known, at)), ", ")
 
 # A single row, as one named tuple of values.
 _is_row(table) = false

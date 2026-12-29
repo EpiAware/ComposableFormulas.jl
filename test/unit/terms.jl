@@ -440,3 +440,23 @@ end
         (; fixed, place = (σ = 0.7, level = 0.4 .+ 0.7 .* v), walk_place)
     ) ≈ build(f)((; fixed, place = (σ = 0.7, z = v), walk_place))
 end
+
+@testitem "a series for each group, as a matrix" setup = [OwnWalks] begin
+    # A walk for each age in each place, as in a renewal model with groups.
+    groups = [
+        (; age, place) for place in (:n, :s) for age in (:child, :old)
+            if (age, place) != (:old, :s)
+    ]
+    daily = [(; group..., day) for day in 1:3 for group in groups]
+    f = @formula(log(R) ~ 1 + age + (walk(day) | age & place))
+    z = [sin(i + 2j) for i in 1:3, j in 1:3]
+    θ = (; fixed = [0.2, -0.4], walk_age_place = (; σ = 0.3, z))
+    exact = exp.(0.2 .- 0.4 .* [0, 1, 0] .+ 0.3 .* cumsum(z; dims = 2))
+    E = effects(f, daily; by = (groups, :day))
+    @test (@inferred E(θ)) ≈ exact
+    shuffled = effects(
+        f, daily[[4, 9, 2, 7, 1, 5, 3, 8, 6]]; levels = daily,
+        by = (groups, :day)
+    )
+    @test shuffled(θ) ≈ exact
+end

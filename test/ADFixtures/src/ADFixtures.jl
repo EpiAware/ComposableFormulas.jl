@@ -79,6 +79,22 @@ const BY_WEEK = effects(
     by = (:week, :place, :age)
 )
 by_week(x) = sum(abs2, cumsum(BY_WEEK((; fixed = x)); dims = 1))
+# A row for each age in each place, in the order of a table of those.
+const GROUPS = [
+    (; age, place) for age in (:adult, :child)
+        for place in (:west, :north, :south)
+]
+const BY_GROUP = effects(
+    @formula(log(R) ~ 1 + age + (week | age & place)), TABLE;
+    by = (GROUPS, :week)
+)
+by_group(x) = sum(
+    abs2, cumsum(
+        BY_GROUP(
+            (fixed = x[1:2], week_age_place = (σ = exp(x[3]), z = x[4:9]))
+        ); dims = 2
+    )
+)
 
 # A whole posterior, as a sampler sees it, with every parameter estimated and
 # then with some held at a number.
@@ -257,6 +273,7 @@ function problems()
         (name = "fixed effects alone", f = line, x = start(2)),
         (name = "an offset", f = counts, x = start(6)),
         (name = "an array by week", f = by_week, x = start(3)),
+        (name = "a matrix by group", f = by_group, x = start(9)),
         # Each `σ` is on its own scale here, at places 5 and 9, and 3.
         (name = "posterior", f = posterior, x = abs.(start(12))),
         (name = "a term of another package", f = walks, x = abs.(start(15))),

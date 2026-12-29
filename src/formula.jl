@@ -70,6 +70,9 @@ vector.
   appear in the table.
   The table can be in any order, and needs one row for each place and day.
   A day that is in no row has no column.
+  A table with a row for each group can stand for several columns, as in
+  `by = (groups, :day)` with `groups = [(age = :child, place = :north), ...]`.
+  The matrix then has a row for each group, in the order of `groups`.
 - `centred`: the name of one group, as in `centred = :place` for `(1 | place)`.
   Its parameters are then `place = (σ, level)`, where `level` is the intercept
   of each place, on the scale of the link, with the prior
@@ -166,6 +169,7 @@ function effects(
     inverse = _inverse_link(formula.lhs)
     rhs = formula.rhs isa Tuple ? collect(Any, formula.rhs) : Any[formula.rhs]
     data = _columns(formula, _is_row(table) ? [table] : table)
+    by = _sides(by)
     known = levels === table ? data :
         merge(data, _columns(formula, levels; required = false))
     filter!(!_is_offset, rhs)
@@ -334,8 +338,7 @@ function _columns(formula, table; required = true, by = nothing)
     data = Tables.columntable(table)
     isempty(data) && throw(ArgumentError("the table has no columns"))
     names = _column_names(formula.rhs)
-    by === nothing || _is_columns(by) &&
-        (names = union(names, by isa Symbol ? (by,) : by))
+    names = union(names, _by_columns(by))
     if required
         i = findfirst(!in(keys(data)), names)
         i === nothing || throw(
@@ -350,7 +353,6 @@ function _columns(formula, table; required = true, by = nothing)
     data = NamedTuple{Tuple(names)}(Tuple(_column(data[k], k) for k in names))
     return foldl(_joined, _groupings(formula.rhs); init = data)
 end
-_is_columns(by) = by isa Union{Symbol, Tuple{Vararg{Symbol}}}
 _column_names(rhs) = unique(Symbol[t.sym for t in terms(rhs) if t isa Term])
 
 function _column(x, name)

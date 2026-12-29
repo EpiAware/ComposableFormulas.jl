@@ -42,6 +42,19 @@ size(R(θ))
 # There are 2 places and 60 days, whatever the order of the rows in the table.
 # Without `by` the result would be one vector of 120 numbers, which a renewal model would read as 120 days of one place.
 #
+# Groups can be more than one column, such as each age in each place.
+# Give `by` a table with a row for each of them, and the matrix has a row for each in that order:
+
+groups = [(; age, place) for place in ["North", "South"] for age in ["Child", "Adult"]]
+by_group = effects(
+    @formula(log(R) ~ 1 + age + place),
+    [(; group..., day) for day in days for group in groups]; by = (groups, :day)
+)
+size(by_group((; fixed = [0.2, -0.1, 0.1])))
+
+# There are 4 groups and 60 days.
+# A group can be left out of the table, if nobody is in it.
+#
 # ## The infections
 #
 # [ReproductionNumber](https://reproductionnumber.epiaware.org/dev/) turns R into infections, here with a generation time of 5 days on average.
