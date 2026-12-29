@@ -138,6 +138,7 @@ end
         ),
     )
     cases = (
+        (effects(@formula(log(R) ~ 1), TABLE), x -> (; fixed = x), 1),
         (effects(f, TABLE), group, 6),
         (effects(f, TABLE; centred = :place), centred, 6),
         (

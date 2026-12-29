@@ -203,6 +203,31 @@ const POOLED = to_logdensity(
 )
 pooled(x) = logdensity(POOLED, x)
 
+# An intercept alone is one number: by itself, in the levels of a group, beside
+# a walk, and in the formula of the walk's `σ`.
+alone_problem(formula; keywords...) = to_logdensity(
+    effects(formula, SIZED; keywords...), DEATHS; loglik = deaths_score
+)
+const ALONE = alone_problem(@formula(logit(p) ~ 1))
+alone(x) = logdensity(ALONE, x)
+const WALK_ALONE = @formula(logit(p) ~ 1 + (walk(week) | place))
+const ALONE_OWN = alone_problem(WALK_ALONE; separate = (; walk_place = :σ))
+alone_own(x) = logdensity(ALONE_OWN, x)
+const ALONE_ONE_SIZE = alone_problem(
+    WALK_ALONE; separate = (; walk_place = (; σ = @formula(log(σ) ~ 1)))
+)
+alone_one_size(x) = logdensity(ALONE_ONE_SIZE, x)
+const ALONE_POOLED = alone_problem(
+    WALK_ALONE;
+    separate = (; walk_place = (; σ = @formula(log(σ) ~ 1 + (1 | place))))
+)
+alone_pooled(x) = logdensity(ALONE_POOLED, x)
+const ALONE_CENTRED = alone_problem(
+    @formula(logit(p) ~ 1 + (1 | place) + (walk(week) | place));
+    centred = :place
+)
+alone_centred(x) = logdensity(ALONE_CENTRED, x)
+
 "The scenarios as `(; name, f, x)`."
 function problems()
     start(n) = [0.3 * (-1)^i * i / 4 for i in 1:n]
@@ -239,6 +264,23 @@ function problems()
         ),
         # Small, so that no risk rounds to 1 when a test doubles the values.
         (name = "posterior, pooled", f = pooled, x = abs.(start(20) / 3)),
+        (name = "intercept alone", f = alone, x = start(1)),
+        (
+            name = "intercept alone, a walk with its own σ", f = alone_own,
+            x = abs.(start(16) / 3),
+        ),
+        (
+            name = "intercept alone, a walk with one σ from a formula",
+            f = alone_one_size, x = abs.(start(14) / 3),
+        ),
+        (
+            name = "intercept alone, a pooled walk", f = alone_pooled,
+            x = abs.(start(18) / 3),
+        ),
+        (
+            name = "intercept alone, in the levels beside a walk",
+            f = alone_centred, x = abs.(start(20) / 3),
+        ),
         (name = "posterior, some fixed", f = partly, x = abs.(start(6))),
     ]
 end
