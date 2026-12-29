@@ -8,9 +8,9 @@
 # using Pkg
 # Pkg.add([
 #     PackageSpec(url = "https://github.com/EpiAware/ComposableFormulas.jl"),
-#     PackageSpec(url = "https://github.com/EpiAware/DistributionsInference.jl", rev = "dev"),
-#     PackageSpec(url = "https://github.com/EpiAware/ReproductionNumber.jl"),
-#     PackageSpec(url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "dev"),
+#     PackageSpec(url = "https://github.com/EpiAware/DistributionsInference.jl", rev = "6a7a55670a"),
+#     PackageSpec(url = "https://github.com/EpiAware/ReproductionNumber.jl", rev = "8a0301a483"),
+#     PackageSpec(url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "3cd1b98028"),
 # ])
 # Pkg.add([
 #     "StatsModels", "Distributions", "DataFramesMeta", "AlgebraOfGraphics",
