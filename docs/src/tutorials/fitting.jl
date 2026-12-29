@@ -9,7 +9,7 @@
 # using Pkg
 # Pkg.add([
 #     PackageSpec(url = "https://github.com/EpiAware/ComposableFormulas.jl"),
-#     PackageSpec(url = "https://github.com/EpiAware/DistributionsInference.jl", rev = "dev"),
+#     PackageSpec(url = "https://github.com/EpiAware/DistributionsInference.jl", rev = "6a7a55670a"),
 # ])
 # Pkg.add([
 #     "StatsModels", "Distributions", "DataFramesMeta", "AlgebraOfGraphics",
@@ -62,13 +62,13 @@ priors(risk).place.σ
 #
 # ## The fit
 #
-# [DistributionsInference](https://distributionsinference.epiaware.org/stable/) turns the formula, the data and a likelihood into a model.
+# [InferenceAdapters](https://distributionsinference.epiaware.org/dev/) turns the formula, the data and a likelihood into a model.
 # The likelihood gets the risk for each row as a vector.
 # You write it, so weights for the rows go there, as in `sum(weights .* logpdf.(...))`.
 # A sampler can try values so far out that a risk rounds to 1, which `Binomial` refuses.
 # With `check_args = false` it scores them, and the sampler turns back.
 
-using DistributionsInference: from_inference, to_parameters, to_wren
+using InferenceAdapters: from_inference, to_parameters, to_wren
 using Wren, ForwardDiff
 
 died(p) = Binomial(300, p; check_args = false)
@@ -81,6 +81,7 @@ chain = Wren.nuts(
 
 # `chain` has 1,000 draws of every parameter.
 # `to_turing` gives the same model for Turing, and `to_logdensity` a log density for any other sampler.
+# For a formula without groups or series, `to_logdensity` with `priors = false` is the likelihood alone, for a maximum likelihood fit.
 #
 # With many records in each place, `centred = :place` in `effects` makes the fit much faster.
 # With 20 places and 50 records in each it was about 50 times as fast in our test.

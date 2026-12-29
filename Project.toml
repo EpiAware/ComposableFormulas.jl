@@ -21,22 +21,29 @@ Tables = "bd369af6-aec1-5ad0-b16a-f7cc5008161c"
 
 [weakdeps]
 Distributions = "31c24e10-a181-5473-b8eb-7969acd0382f"
-DistributionsInference = "205dfa0f-445e-4692-a651-ee32c3bca9ae"
 EnzymeCore = "f151be2c-9106-41f4-ab19-57ee4f262869"
+InferenceAdapters = "5e8eedcd-c207-4489-816b-82c33c576628"
 Mooncake = "da2b9cff-9c12-43a0-ae48-6db2b0edb7d6"
+
+[extras]
+EpiAwareADTools = "908e2895-a690-4874-a954-ca006cb9734d"
 
 [extensions]
 ComposableFormulasDistributionsExt = "Distributions"
-ComposableFormulasDistributionsInferenceExt = ["Distributions", "DistributionsInference"]
 ComposableFormulasEnzymeCoreExt = "EnzymeCore"
+ComposableFormulasInferenceAdaptersExt = ["Distributions", "InferenceAdapters"]
 ComposableFormulasMooncakeExt = "Mooncake"
+
+[sources]
+EpiAwareADTools = {rev = "a86c2d625f596aa5c1ce34a2812d2cd71fc99a2b", url = "https://github.com/EpiAware/EpiAwareADTools.jl"}
 
 [compat]
 Dates = "1"
 Distributions = "0.25"
-DistributionsInference = "0.2"
 DocStringExtensions = "0.9.5"
 EnzymeCore = "0.8"
+EpiAwareADTools = "0.2.5"
+InferenceAdapters = "0.1"
 InverseFunctions = "0.1"
 LinearAlgebra = "1"
 LogExpFunctions = "0.3, 1"

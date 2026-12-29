@@ -125,8 +125,8 @@ end
 
 @testitem "a term has priors and is fitted like others" setup = [Walks] begin
     using ComposableFormulas: priors
-    using DistributionsInference
-    using DistributionsInference: logdensity, reconstruct_rows, to_logdensity
+    using InferenceAdapters
+    using InferenceAdapters: logdensity, reconstruct_rows, to_logdensity
 
     trend = Walk(1.0)
     f = @formula(mu ~ 1 + (trend(day) | place))
@@ -279,6 +279,7 @@ end
         CartesianIndex.(Int.(indexin(data[w.group], w.levels)), data.day)
     ComposableFormulas.row_effects(at::Vector{<:CartesianIndex}, θ) =
         cumsum(θ.σ .* θ.z; dims = 2)[at]
+    ComposableFormulas.model_priors(::OwnWalkTerm) = (:z,)
     walk = OwnWalk()
 
     # A term without groups, for the inner formula.

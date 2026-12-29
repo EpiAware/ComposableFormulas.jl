@@ -8,9 +8,9 @@
 # using Pkg
 # Pkg.add([
 #     PackageSpec(url = "https://github.com/EpiAware/ComposableFormulas.jl"),
-#     PackageSpec(url = "https://github.com/EpiAware/DistributionsInference.jl", rev = "dev"),
-#     PackageSpec(url = "https://github.com/EpiAware/ComposedDistributions.jl", rev = "dev"),
-#     PackageSpec(url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "dev"),
+#     PackageSpec(url = "https://github.com/EpiAware/DistributionsInference.jl", rev = "6a7a55670a"),
+#     PackageSpec(url = "https://github.com/EpiAware/ComposedDistributions.jl", rev = "b7e1e9c8cf"),
+#     PackageSpec(url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "50dd8aceae"),
 # ])
 # Pkg.add([
 #     "StatsModels", "Distributions", "DataFramesMeta", "AlgebraOfGraphics",
@@ -81,7 +81,7 @@ draw(
 # Each formula becomes a part of it, built once with `to_wren`.
 # In the model `delay ~ delays` draws the parameters of the delay from their priors, and gives the number for each patient.
 
-using DistributionsInference: from_inference, to_parameters, to_wren
+using InferenceAdapters: from_inference, to_parameters, to_wren
 using Wren, ForwardDiff
 
 risk = effects(

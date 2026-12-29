@@ -61,7 +61,7 @@ R(θ)    # R for each row of `people`, from 0.61 to 1.83
 ```
 
 `priors(R)`, from `using ComposableFormulas: priors`, gives a prior for each parameter, and needs the Distributions package loaded.
-[DistributionsInference](https://distributionsinference.epiaware.org/stable/) then fits the formula with Wren or Turing, as the fitting tutorial in the documentation shows.
+[InferenceAdapters](https://distributionsinference.epiaware.org/dev/) then fits the formula with Wren or Turing, as the fitting tutorial in the documentation shows.
 
 A bar for each row, with [AlgebraOfGraphics](https://aog.makie.org/stable/), shows that age has the same effect in both places:
 
@@ -83,7 +83,7 @@ draw(
 - [ReproductionNumber.jl](https://reproductionnumber.epiaware.org/dev/) turns an R for each group and day into infections.
 - [CensoredDistributions.jl](https://censoreddistributions.epiaware.org/stable/) scores delays, whose parameters can come from a formula.
 - [ComposedDistributions.jl](https://composeddistributions.epiaware.org/dev/) builds pathways, whose delays and risks can come from a formula.
-- [DistributionsInference.jl](https://distributionsinference.epiaware.org/stable/) fits the effects to data.
+- [InferenceAdapters.jl](https://distributionsinference.epiaware.org/dev/) fits the effects to data.
 - [StatsModels.jl](https://juliastats.org/StatsModels.jl/stable/) provides `@formula` and the coding of groups.
 
 ## Where to learn more

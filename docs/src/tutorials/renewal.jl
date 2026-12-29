@@ -8,9 +8,9 @@
 # using Pkg
 # Pkg.add([
 #     PackageSpec(url = "https://github.com/EpiAware/ComposableFormulas.jl"),
-#     PackageSpec(url = "https://github.com/EpiAware/DistributionsInference.jl", rev = "dev"),
-#     PackageSpec(url = "https://github.com/EpiAware/ReproductionNumber.jl"),
-#     PackageSpec(url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "dev"),
+#     PackageSpec(url = "https://github.com/EpiAware/DistributionsInference.jl", rev = "6a7a55670a"),
+#     PackageSpec(url = "https://github.com/EpiAware/ReproductionNumber.jl", rev = "8a0301a483"),
+#     PackageSpec(url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "3cd1b98028"),
 # ])
 # Pkg.add([
 #     "StatsModels", "Distributions", "DataFramesMeta", "AlgebraOfGraphics",
@@ -88,11 +88,11 @@ R = effects(
     )
 );
 
-# [DistributionsInference](https://distributionsinference.epiaware.org/stable/) turns the formula into a part of a larger model.
+# [InferenceAdapters](https://distributionsinference.epiaware.org/dev/) turns the formula into a part of a larger model.
 # In a Wren model `r = R ~ part` draws the effects from their priors and gives R as the same matrix.
 # The number of infections at the start is another unknown.
 
-using DistributionsInference: from_inference, to_wren
+using InferenceAdapters: from_inference, to_wren
 using Wren, ForwardDiff
 
 @wren function epidemic(part, cases)
