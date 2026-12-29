@@ -13,7 +13,7 @@ import DifferentiationInterfaceTest as DIT
 import ForwardDiff, ReverseDiff, Enzyme, Mooncake
 using ComposableFormulas: ComposableFormulas, Parameter, logit, offset,
     predictor
-using Distributions: Binomial, TDist, logpdf
+using Distributions: Binomial, Laplace, Normal, TDist, logpdf, truncated
 using InferenceAdapters: logdensity, to_logdensity
 using StatsModels: @formula
 
@@ -177,6 +177,25 @@ one_prior(x) = logdensity(ONE_PRIOR, x)
 const ONE_PRIOR_TURNED =
     with_t_prior(@formula(logit(p) ~ 1 + week + log(1 + week)); qr = true)
 one_prior_turned(x) = logdensity(ONE_PRIOR_TURNED, x)
+# A prior of another type for the intercept, by itself, and for the slopes, with
+# one held and one that cannot go below 0.
+own_priors(coef; keywords...) = to_logdensity(
+    predictor(
+        @formula(logit(p) ~ 1 + age + week + log(1 + week)), TABLE;
+        priors = (; intercept = T_PRIOR, coef), keywords...
+    ), DEATHS; loglik = deaths_score
+)
+const OWN_INTERCEPT = own_priors(Normal(0, 2))
+own_intercept(x) = logdensity(OWN_INTERCEPT, x)
+const OWN_SLOPES = own_priors(["week" => T_PRIOR, "log(1 + week)" => Laplace()])
+own_slopes(x) = logdensity(OWN_SLOPES, x)
+const OWN_LIMITED = own_priors(
+    ["age: adult" => 0.5, "week" => truncated(Normal(); lower = 0)]
+)
+own_limited(x) = logdensity(OWN_LIMITED, x)
+const OWN_TURNED = own_priors(["week" => T_PRIOR]; qr = true)
+own_turned(x) = logdensity(OWN_TURNED, x)
+
 # One coefficient held at a number, without and with `qr`.
 held_effects(; keywords...) = predictor(
     @formula(logit(p) ~ 1 + age + week + log(1 + week) + (1 | place)), TABLE;
@@ -303,6 +322,22 @@ function problems()
         (
             name = "posterior, one scaled t prior and qr", f = one_prior_turned,
             x = start(3),
+        ),
+        (
+            name = "posterior, a t prior for the intercept", f = own_intercept,
+            x = start(4),
+        ),
+        (
+            name = "posterior, slopes with priors of three types",
+            f = own_slopes, x = start(4),
+        ),
+        (
+            name = "posterior, a held slope and one with a limit",
+            f = own_limited, x = abs.(start(3)),
+        ),
+        (
+            name = "posterior, priors of two types and qr", f = own_turned,
+            x = start(4),
         ),
         (name = "posterior, qr", f = turned, x = abs.(start(8))),
         (

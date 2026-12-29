@@ -177,6 +177,15 @@ end
     @test_throws "called `intercept`" predictor(
         @formula(mu ~ 0 + (1 | intercept)), (; intercept = [:a, :b])
     )
+    for name in (:intercept, :coef), x in ([1.0, 2.0], [:a, :b])
+        @test_throws "called `$name`" predictor(
+            term(:mu) ~ term(1) + term(name), NamedTuple{(name,)}((x,))
+        )
+    end
+    # Inside a function or an interaction the name is another.
+    inside = @formula(mu ~ 0 + exp(coef) + coef & intercept)
+    @test coefnames(predictor(inside, (; coef = [0, 1], intercept = [1, 2]))) ==
+        (; coef = ["exp(coef)", "coef & intercept"])
     @test_throws "not numbers" predictor(
         @formula(mu ~ uppercase(g)), (; g = ["a", "b"])
     )

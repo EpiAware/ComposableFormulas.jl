@@ -10,7 +10,7 @@ using ComposableFormulas: AroundIntercept, ForEach, Mixed, Parameter,
     _filled, _is_centred, _meaning, _priors_given, _to_public,
     _turn_back, _unflatten, coefnames
 using Distributions: Distribution, Normal, UnivariateDistribution, insupport,
-    logpdf, mean, median, product_distribution
+    logpdf, mean, median
 using LinearAlgebra: logabsdet
 import InferenceAdapters: estimated_rows, extra_logprior,
     extra_prior_state, model_priors, parameter_rows, reconstruct_rows,
@@ -166,7 +166,7 @@ function extra_prior_state(E::Predictor)
     return (;
         intercept = _estimates_intercept(E) ? _priors_given(E).intercept :
             nothing,
-        slopes = _joint(_estimated_priors(E, is_free)),
+        slopes = _as_one(_joint(_estimated_priors(E, is_free))),
         # `nothing` for all of them, as reading the places takes time.
         at = all(is_free) ? nothing :
             _has_intercept(E) .+ findall(is_free),
@@ -178,11 +178,19 @@ function extra_logprior(E::Predictor, values, x, state)
     θ = _unflatten(E, x)
     return _centred_logprior(E, θ) + _coef_logprior(E, state, θ)
 end
+_as_one(prior) = prior
+# The slopes by the type of their prior, with a loop for each, as Enzyme cannot
+# follow one loop over several types.
+_as_one(priors::AbstractArray) = map(Tuple(unique(map(typeof, priors)))) do T
+    at = findall(d -> d isa T, priors)
+    return (T[priors[i] for i in at], at)
+end
 _coef_logprior(E, ::Nothing, θ) = 0.0
 function _coef_logprior(E, (; intercept, slopes, at, change), θ)
     β = θ.coef
     s = _intercept_logpdf(intercept, β) + change
     at = at === nothing ? ((1 + _has_intercept(E)):length(β)) : at
+    slopes isa Tuple && return _add_by_type(s, slopes, β, at)
     slopes isa UnivariateDistribution || return s + logpdf(slopes, β[at])
     # One running sum in this function, as Enzyme is slower with a call to
     # another for each prior.
@@ -190,6 +198,14 @@ function _coef_logprior(E, (; intercept, slopes, at, change), θ)
         s += logpdf(slopes, β[i])
     end
     return s
+end
+_add_by_type(s, ::Tuple{}, β, at) = s
+function _add_by_type(s, groups::Tuple, β, at)
+    priors, which = first(groups)
+    for k in eachindex(priors, which)
+        s += logpdf(priors[k], β[at[which[k]]])
+    end
+    return _add_by_type(s, Base.tail(groups), β, at)
 end
 _intercept_logpdf(::Nothing, β) = zero(eltype(β))
 _intercept_logpdf(prior, β) = logpdf(prior, first(β))
@@ -215,14 +231,12 @@ _by_name(name, x) = Dict{Symbol, Any}(Symbol(join(name, ".")) => x)
 _by_name(name, θ::NamedTuple) =
     reduce(merge, _by_name((name..., k), θ[k]) for k in keys(θ))
 
-# The law of a fit is over what the fit worked on. With these there are numbers
-# without a prior of their own, which `with_priors` could not replace.
+# With `qr` a fit works on numbers that other covariates would change.
 function to_parameter_distribution(E::Predictor, chain; kwargs...)
-    option = _is_rotated(E) ? "`qr`" :
-        _is_mixed(E) ? "a group that is centred in part" : nothing
-    option === nothing || throw(
+    _is_rotated(E) && throw(
         ArgumentError(
-            "`to_parameter_distribution` does not support $option. Fit " *
+            "`to_parameter_distribution` does not support `qr`, whose " *
+                "numbers depend on the covariates of the first table. Fit " *
                 "without it, to use the result as a prior"
         )
     )
@@ -250,7 +264,8 @@ end
 # A number is fixed, so it has no prior.
 _joint(prior::Distribution) = prior
 _joint(each::ForEach) = each.prior
-_joint(priors::AbstractArray{<:Distribution}) = product_distribution(priors)
+# One for each number, whatever their types.
+_joint(priors::AbstractArray{<:Distribution}) = priors
 _joint(value) = nothing
 _centre(prior::UnivariateDistribution) = median(prior)
 _centre(each::ForEach) = fill(median(each.prior), each.size)
