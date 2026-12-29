@@ -16,18 +16,17 @@ struct Rotation
     source::Any
 end
 
-function _rotate(parts, priors, data)
+function _rotate(parts, priors, data, processed)
     coef = get(parts, :coef, nothing)
-    columns = coef === nothing ? Int[] : _covariates(coef.term.terms)
+    columns = coef === nothing ? Int[] : _covariates(processed)
     _check_covariates(length(columns))
-    numbers = at_rows(coef, data)
+    numbers = _at_rows(coef, data, processed)
     X = numbers.X[:, indexin(columns, numbers.columns)]
     return _rotate_with(parts, priors, (; columns, X))
 end
 _rotate(parts, priors) =
     _rotate_with(parts, priors, parts.coef.rotation.source)
 function _rotate_with(parts, priors, source)
-    (; term, levels, numeric, centred) = parts.coef
     names, is_free = labels(parts.coef), _is_free(parts.coef, priors)
     kept = is_free[source.columns]
     _check_covariates(count(kept))
@@ -40,7 +39,7 @@ function _rotate_with(parts, priors, source)
         )..., source
     )
     return merge(
-        parts, (; coef = Coefficients(term, levels, numeric, centred, rotation))
+        parts, (; coef = _with(parts.coef; rotation))
     )
 end
 _check_covariates(n) = n > 1 || throw(

@@ -1,16 +1,22 @@
 [deps]
 ComposableFormulas = "a3e041cd-1912-4d1f-8f0b-838257b18f18"
 Enzyme = "7da242da-08ed-463a-9acd-ee780be4f1d9"
+EpiAwareADTools = "908e2895-a690-4874-a954-ca006cb9734d"
 ForwardDiff = "f6369f11-7733-5829-9624-2563aa707210"
+InferenceAdapters = "5e8eedcd-c207-4489-816b-82c33c576628"
 Reactant = "3c362404-f566-11ee-1572-e11a4b42c853"
 StatsModels = "3eaba693-59b7-5ba5-a881-562e759f1c8d"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [sources]
 ComposableFormulas = {path = "../.."}
+EpiAwareADTools = {rev = "a86c2d625f596aa5c1ce34a2812d2cd71fc99a2b", url = "https://github.com/EpiAware/EpiAwareADTools.jl"}
+InferenceAdapters = {rev = "f77e651d804a3fe9db9ab409383366f2db394e81", url = "https://github.com/EpiAware/DistributionsInference.jl"}
 
 [compat]
 Enzyme = "0.13"
+EpiAwareADTools = "0.2.5"
 ForwardDiff = "0.10, 1"
-Reactant = "0.2"
+InferenceAdapters = "0.1"
+Reactant = "0.2.329"
 StatsModels = "0.7"

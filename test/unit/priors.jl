@@ -60,6 +60,27 @@ end
     @test startswith(shown(chosen), "intercept ~ Normal(0.0, 1.0)\n")
 end
 
+@testitem "predictors built alike are alike" setup = [Fitting] begin
+    shown(x) = sprint(show, MIME("text/plain"), x)
+    a, b = predictor(formula, people), predictor(formula, people)
+    changed = map((a, b)) do E
+        @uncertain E begin
+            age[:old] ~ Normal(0, 0.5)
+            place.σ = 0.2
+        end
+    end
+    for (x, y) in ((a, b), changed)
+        @test shown(x) == shown(y)
+        @test shown(priors(x)) == shown(priors(y))
+        @test coefnames(x) == coefnames(y)
+        @test x(truth) == y(truth)
+        @test predictor(x, people[3])(truth) == predictor(y, people[3])(truth)
+    end
+    # Changing a copy leaves the first as it was.
+    @test shown(priors(a)) == shown(priors(predictor(formula, people)))
+    @test shown(priors(a)) != shown(priors(first(changed)))
+end
+
 @testitem "coefficients have the names of the formula" setup = [Fitting] begin
     using Dates: Date
     using InferenceAdapters: value_paths

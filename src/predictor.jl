@@ -69,14 +69,16 @@ end
 
 # `table` is the one the user gave, as a single row gives a single number.
 function _predictor(
-        terms, inverse, formula, table, priors, by, centred, separate, qr
+        terms, inverse, formula, table, priors, by, centred, separate, qr;
+        processed = nothing
     )
     single = _is_row(table)
     data = single ? _columns(formula, [table]) : _columns(formula, table; by)
     arrangement = single ? AsNumber() : _arrangement(by, data)
     ps = _parameters_of(terms)
     return Predictor(
-        map(t -> at_rows(t, data), terms), _offsets(formula, data), inverse,
+        map(t -> _at_rows(t, data, processed), terms),
+        _offsets(formula, data), inverse,
         map(_shape, ps), _hold(terms, ps, priors),
         arrangement,
         Info(

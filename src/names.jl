@@ -5,7 +5,7 @@ function value_paths(E::Predictor, row)
     path = _path_of(row)
     last(path) === :coef || return _own_paths(row, path)
     coef = _terms_at(E.info.terms, Base.front(path)).coef
-    steps = reduce(vcat, map(_steps, coef.term.terms); init = Any[])
+    steps = mapreduce(_steps, vcat, _processed(coef); init = Any[])
     return [(Base.front(path)..., step) for step in steps]
 end
 # For other arrays, the name with what each number is for.
@@ -68,7 +68,7 @@ function _hint_for(terms, name::Symbol)
     return "`$name` is a term with parameters of its own. "
 end
 function _hint_for(terms, (; name, level)::Level)
-    for t in (haskey(terms, :coef) ? terms.coef.term.terms : ())
+    for t in (haskey(terms, :coef) ? _processed(terms.coef) : ())
         t isa Union{CategoricalTerm, ContinuousTerm} && t.sym === name ||
             continue
         t isa CategoricalTerm || return "`$name` is a number, with one " *
