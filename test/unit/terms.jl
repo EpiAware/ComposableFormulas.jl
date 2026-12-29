@@ -404,3 +404,38 @@ end
         )
     )
 end
+
+@testitem "a series beside an intercept alone" setup = [OwnWalks] begin
+    # A column of ones takes the path through the matrix of covariates.
+    ones_too = [(; row..., one = 1.0) for row in table]
+    wide = [(; row..., one = 1.0) for row in levels]
+    fixed, v = [0.4], [0.4, 0.1, -0.6, 0.2]
+    build(f; keywords...) = effects(f, ones_too; levels = wide, keywords...)
+    alone = @formula(log(R) ~ 1 + (walk(day) | place))
+    column = @formula(log(R) ~ 0 + one + (walk(day) | place))
+    own = (; walk_place = :σ)
+    one_size = (; walk_place = (; σ = @formula(log(σ) ~ 1)))
+    pooled = (; walk_place = (; σ = @formula(log(σ) ~ 1 + (1 | place))))
+    cases = (
+        (;) => 0.3, own => exp.(v), one_size => (; fixed = [0.2]),
+        pooled => (fixed = [0.2], place = (σ = 0.5, z = v)),
+    )
+    for (separate, σ) in cases, by in (nothing, (:place, :day))
+        θ = (; fixed, walk_place = (; σ, z))
+        E = build(alone; separate, by)
+        @test (@inferred E(θ)) ≈ build(column; separate, by)(θ)
+    end
+    # The formulas for `σ` by hand.
+    by_hand(σ) = build(alone; separate = own)((; fixed, walk_place = (; σ, z)))
+    given(separate, σ) =
+        build(alone; separate)((; fixed, walk_place = (; σ, z)))
+    @test given(one_size, (; fixed = [0.2])) ≈ by_hand(fill(exp(0.2), 4))
+    @test given(pooled, last(last(cases))) ≈ by_hand(exp.(0.2 .+ 0.5 .* v))
+
+    # A centred group holds the intercept, and the walk adds to it.
+    f = @formula(log(R) ~ 1 + (1 | place) + (walk(day) | place))
+    walk_place = (; σ = 0.3, z)
+    @test build(f; centred = :place)(
+        (; fixed, place = (σ = 0.7, level = 0.4 .+ 0.7 .* v), walk_place)
+    ) ≈ build(f)((; fixed, place = (σ = 0.7, z = v), walk_place))
+end

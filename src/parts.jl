@@ -22,6 +22,12 @@ struct FixedNumbers{I <: Tuple}
     indexed::I
 end
 
+# A formula with an intercept and no other fixed effect, which is one number
+# for every row. Beside other columns, a column of ones in `X` is faster.
+struct InterceptAlone end
+# The same if the levels of a centred group hold the intercept.
+struct InterceptInLevels end
+
 struct Indexed{W <: Union{Nothing, Vector{Float64}}}
     "The parameter of each row, plus one, and 1 for a row with none."
     at::Vector{Int}
@@ -54,12 +60,14 @@ struct GroupNumbers{W <: Union{Nothing, Vector{Float64}}}
 end
 
 function at_rows(p::Fixed, data)
+    names, last = labels(p), 0
+    names == ["(Intercept)"] &&
+        return p.centred ? InterceptInLevels() : InterceptAlone()
     for (column, levels) in p.levels
         _level(levels, data[column], column)
     end
     foreach(column -> _check_numeric(data[column], column), p.numeric)
     small, columns, indexed = Any[], Int[], Any[]
-    names, last = labels(p), 0
     for t in p.term.terms
         here = (last + 1):(last + width(t))
         last += width(t)
@@ -196,6 +204,8 @@ parameters(p::Centred) = (
 # In place of a prior for `level`, as it depends on two other parameters.
 struct AroundIntercept end
 
+row_effects(::InterceptAlone, β) = only(β)
+row_effects(::InterceptInLevels, β) = zero(eltype(β))
 row_effects(p::FixedNumbers{Tuple{}}, β) = p.X * β
 function row_effects(p::FixedNumbers, β)
     padded = vcat(zero(eltype(β)), β)

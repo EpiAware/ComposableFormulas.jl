@@ -496,3 +496,35 @@ end
     @test B((; bump_day_place = (; height = [1.0, 2.0, 3.0]))) ==
         repeat([1.0, 2.0, 3.0], 6)
 end
+
+@testitem "an intercept alone is one number for every row" begin
+    using ComposableFormulas: effects, offset
+    using StatsModels
+
+    table = [(; place, day, x = 2.0) for place in (:n, :s) for day in 1:3]
+    R = effects(@formula(log(R) ~ 1), table)
+    @test (@inferred R((; fixed = [0.5]))) == fill(exp(0.5), 6)
+    @test R((; fixed = [big"0.5"])) isa Vector{BigFloat}
+    @test coefnames(R) == (; fixed = ["(Intercept)"])
+    @test effects(R, table[1])((; fixed = [0.5])) == exp(0.5)
+    @test isempty(effects(R, table[1:0])((; fixed = [0.5])))
+    by_day = effects(@formula(mu ~ 1), table; by = (:place, :day))
+    @test by_day((; fixed = [0.5])) == fill(0.5, 2, 3)
+    @test effects(@formula(log(R) ~ 1 + offset(log(x))), table)(
+        (; fixed = [0.5])
+    ) ≈ fill(2 * exp(0.5), 6)
+    # The result is the caller's to change.
+    values = R((; fixed = [0.5]))
+    values[1] = 0
+    @test values[2] == R((; fixed = [0.5]))[1] == exp(0.5)
+
+    # Beside groups, and with the intercept in their levels.
+    θ = (; fixed = [0.5], place = (σ = 0.2, z = [1.0, -1.0]))
+    expected = 0.5 .+ 0.2 .* repeat([1.0, -1.0]; inner = 3)
+    f = @formula(mu ~ 1 + (1 | place))
+    @test (@inferred effects(f, table)(θ)) ≈ expected
+    level = 0.5 .+ 0.2 .* [1.0, -1.0]
+    @test effects(f, table; centred = :place)(
+        (; fixed = [0.5], place = (; σ = 0.2, level))
+    ) ≈ expected
+end

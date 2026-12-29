@@ -93,8 +93,11 @@ end
     each = map(row_effects, values(E.parts), given)
     η = foldl((a, b) -> Base.broadcasted(+, a, b), each)
     x = Base.materialize(Base.broadcasted(E.inverse, _add(η, E.offset)))
-    return _arrange(E.arrangement, x)
+    return _arrange(E.arrangement, _in_rows(x, E.info.rows))
 end
+# An intercept alone gives one number, worked out once.
+_in_rows(x, n) = x
+_in_rows(x::Real, n) = fill(x, n)
 _add(η, ::Nothing) = η
 # Added at once, as Enzyme needs runtime activity for a constant array left in
 # the broadcast.
