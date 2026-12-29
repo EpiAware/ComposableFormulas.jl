@@ -8,7 +8,7 @@
 # using Pkg
 # Pkg.add([
 #     PackageSpec(url = "https://github.com/EpiAware/ComposableFormulas.jl"),
-#     PackageSpec(url = "https://github.com/EpiAware/DistributionsInference.jl", rev = "0adf69a7111f84beac9fb0e7a3e042b51efdd9e6"),
+#     PackageSpec(url = "https://github.com/EpiAware/DistributionsInference.jl", rev = "18ba246b3da2202d4c08a44c20949eb6c58a4413"),
 #     PackageSpec(url = "https://github.com/EpiAware/ComposedDistributions.jl", rev = "b7e1e9c8cfa4c7c169b2227028089cbf1849c1b1"),
 #     PackageSpec(url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "50dd8aceaec2e9a1fd80be0920699bbb970940a7"),
 # ])

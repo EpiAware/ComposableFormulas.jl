@@ -687,8 +687,20 @@ end
     @test given(["a" => 0.5]) === Normal(0, 1)
     @test given([0.5, nothing]) === Normal(0, 1)
     # Priors given one by one are not compared.
-    @test given([t, t]) isa Distribution{Multivariate}
-    @test given(["a" => t]) isa Distribution{Multivariate}
+    @test given([t, t]) == [t, t]
+    @test given(["a" => t]) == [t, Normal(0, 1)]
+    # The log density with a prior of another type for each, by hand.
+    low = truncated(Normal(); lower = 0)
+    own = (intercept = t, coef = ["a" => Laplace(0, 2), "b" => low])
+    E = predictor(@formula(mu ~ 1 + a + b), table; priors = own)
+    flat(m, y) = 0.0
+    for (b, inside) in ((0.3, true), (-0.3, false))
+        x = [0.1, -0.2, b]
+        byhand = sum(logpdf.([t, Laplace(0, 2), low], x))
+        @test isfinite(byhand) == inside
+        @test logdensity(to_logdensity(E, zeros(12); loglik = flat), x) ≈
+            byhand
+    end
     mixed = laws(; centred = (; place = [1]))
     @test last(mixed) == (Symbol("place.z") => Normal(0, 1))
 

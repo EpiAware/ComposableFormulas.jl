@@ -166,7 +166,7 @@ function extra_prior_state(E::Predictor)
     return (;
         intercept = _estimates_intercept(E) ? _priors_given(E).intercept :
             nothing,
-        slopes = _joint(_estimated_priors(E, is_free)),
+        slopes = _as_one(_joint(_estimated_priors(E, is_free))),
         # `nothing` for all of them, as reading the places takes time.
         at = all(is_free) ? nothing :
             _has_intercept(E) .+ findall(is_free),
@@ -178,6 +178,8 @@ function extra_logprior(E::Predictor, values, x, state)
     θ = _unflatten(E, x)
     return _centred_logprior(E, θ) + _coef_logprior(E, state, θ)
 end
+_as_one(prior) = prior
+_as_one(priors::AbstractArray) = product_distribution(priors)
 _coef_logprior(E, ::Nothing, θ) = 0.0
 function _coef_logprior(E, (; intercept, slopes, at, change), θ)
     β = θ.coef
@@ -250,7 +252,8 @@ end
 # A number is fixed, so it has no prior.
 _joint(prior::Distribution) = prior
 _joint(each::ForEach) = each.prior
-_joint(priors::AbstractArray{<:Distribution}) = product_distribution(priors)
+# One for each number, whatever their types.
+_joint(priors::AbstractArray{<:Distribution}) = priors
 _joint(value) = nothing
 _centre(prior::UnivariateDistribution) = median(prior)
 _centre(each::ForEach) = fill(median(each.prior), each.size)
