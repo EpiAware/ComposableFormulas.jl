@@ -231,13 +231,13 @@ _by_name(name, x) = Dict{Symbol, Any}(Symbol(join(name, ".")) => x)
 _by_name(name, θ::NamedTuple) =
     reduce(merge, _by_name((name..., k), θ[k]) for k in keys(θ))
 
-# With `qr` a fit works on numbers that mean something else for other covariates.
+# With `qr` a fit works on numbers that other covariates would change.
 function to_parameter_distribution(E::Predictor, chain; kwargs...)
     _is_rotated(E) && throw(
         ArgumentError(
-            "`to_parameter_distribution` does not support `qr`, whose numbers " *
-                "depend on the covariates of the first table. Fit without it, " *
-                "to use the result as a prior"
+            "`to_parameter_distribution` does not support `qr`, whose " *
+                "numbers depend on the covariates of the first table. Fit " *
+                "without it, to use the result as a prior"
         )
     )
     return invoke(

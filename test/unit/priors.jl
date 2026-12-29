@@ -396,9 +396,7 @@ end
     @test DynamicPPL.logjoint(
         to_turing(E, y; loglik = score), (; d = θ)
     ) ≈ logdensity(problem(E), x)
-    @test_throws "does not support `qr`, whose numbers" to_parameter_distribution(
-        E, fit(E)
-    )
+    @test_throws "`qr`, whose numbers" to_parameter_distribution(E, fit(E))
 
     # A joint prior is as right as one for each coefficient.
     joint = make(;
