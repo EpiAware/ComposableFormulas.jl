@@ -103,7 +103,7 @@ end
 end
 # An intercept alone gives one number, worked out once.
 _in_rows(x, n) = x
-_in_rows(x::Real, n) = fill(x, n)
+_in_rows(x::Number, n) = fill(x, n)
 _add(η, ::Nothing) = η
 # Added at once, as Enzyme needs runtime activity for a constant array left in
 # the broadcast.
