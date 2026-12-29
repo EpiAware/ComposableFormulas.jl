@@ -1,17 +1,64 @@
 # The terms of this package: coefficients, and groups that are similar to each
 # other. Both use the functions of `terms.jl`, as those of other packages do.
 
+# The terms that StatsModels makes of them are not kept, as a predictor would
+# then carry them into every gradient, where nothing reads them and Reactant.jl
+# cannot follow their types. `_processed` makes them again for a new table and
+# for the names in `priors`.
 struct Coefficients
-    term::Any
-    levels::Dict{Symbol, Vector}
+    "The terms as they are written in the formula."
+    written::Vector{Any}
+    "For each column of groups, its levels and how StatsModels codes them. It
+    follows from the levels alone, so other levels need a new one, made from
+    them, and not an edit of this."
+    coding::Dict{Symbol, Any}
     numeric::Vector{Symbol}
+    names::Vector{String}
+    "The groups that each is compared with, as text, or \"\"."
+    compared::Vector{String}
     "Whether the levels of a centred group hold the intercept."
     centred::Bool
     "For `qr`, a `Rotation` of the covariates."
     rotation::Any
 end
-Coefficients(term, levels, numeric) =
-    Coefficients(term, levels, numeric, false, nothing)
+# Also gives the terms, for the table that they are first used with.
+function Coefficients(written, levels, numeric)
+    # The only place that makes the coding, from the levels and nothing else.
+    coding = Dict{Symbol, Any}(
+        name =>
+            concrete_term(Term(name), l, DummyCoding(; levels = l)).contrasts
+            for (name, l) in levels
+    )
+    processed = _processed(written, coding, numeric)
+    names = vcat(String[], coefnames(MatrixTerm(processed)))
+    compared = mapreduce(_compared, vcat, processed; init = String[])
+    return Coefficients(
+            written, coding, numeric, names, compared, false, nothing
+        ), processed
+end
+_with(p::Coefficients; centred = p.centred, rotation = p.rotation) =
+    Coefficients(
+    p.written, p.coding, p.numeric, p.names, p.compared, centred, rotation
+)
+
+_processed(p::Coefficients) = _processed(p.written, p.coding, p.numeric)
+function _processed(written, coding, numeric)
+    # The schema has a term for each column. A number needs no summary here.
+    known = Dict{Symbol, Any}(
+        name => CategoricalTerm(name, c) for (name, c) in coding
+    )
+    for name in numeric
+        known[name] = ContinuousTerm(name, 0.0, 0.0, 0.0, 0.0)
+    end
+    names = Tuple(keys(known))
+    # It asks for a table, and reads nothing from it, as `known` has the terms.
+    unread = NamedTuple{names}(map(_ -> [0.0], names))
+    zero_left = FormulaTerm(ConstantTerm(0), Tuple(written))
+    return apply_schema(
+        zero_left, schema(Term[Term(name) for name in names], unread, known),
+        StatisticalModel
+    ).rhs.terms
+end
 
 # The columns of a few numbers form a matrix `X`. A term with many groups would
 # fill it with zeros, so it keeps the column that each row is in.
@@ -60,16 +107,19 @@ struct GroupNumbers{W <: Union{Nothing, Vector{Float64}}}
     weight::W
 end
 
-function at_rows(p::Coefficients, data)
+at_rows(p::Coefficients, data) = _at_rows(p, data, nothing)
+# With the terms that StatsModels made, if they are at hand.
+_at_rows(part, data, processed) = at_rows(part, data)
+function _at_rows(p::Coefficients, data, processed)
     names, last = labels(p), 0
     names == ["(Intercept)"] &&
         return p.centred ? InterceptInLevels() : InterceptAlone()
-    for (column, levels) in p.levels
-        _level(levels, data[column], column)
+    for (column, coding) in p.coding
+        _level(coding.levels, data[column], column)
     end
     foreach(column -> _check_numeric(data[column], column), p.numeric)
     small, columns, indexed = Any[], Int[], Any[]
-    for t in p.term.terms
+    for t in (processed === nothing ? _processed(p) : processed)
         here = (last + 1):(last + width(t))
         last += width(t)
         if _has_many_groups(t)
@@ -189,7 +239,7 @@ function _list(values)
     return more > 0 ? "$shown and $more more" : shown
 end
 
-labels(p::Coefficients) = vcat(String[], coefnames(p.term))
+labels(p::Coefficients) = p.names
 _has_intercept(p::Coefficients) = "(Intercept)" in first(labels(p), 1)
 _slopes(p::Coefficients) = labels(p)[(1 + _has_intercept(p)):end]
 _public_labels(part) = labels(part)
@@ -202,8 +252,7 @@ labels(p::Groups) = p.levels
 # name alone would be the same for another.
 _meaning(terms::NamedTuple) = _apart(map(_meaning, terms))
 function _meaning(p::Coefficients)
-    compared = reduce(vcat, map(_compared, p.term.terms); init = String[])
-    each = labels(p) .* compared
+    each = p.names .* p.compared
     return _if_any(_slopes(p), each[(1 + _has_intercept(p)):end])
 end
 _meaning(p::Union{Groups, Centred}) = labels(p)

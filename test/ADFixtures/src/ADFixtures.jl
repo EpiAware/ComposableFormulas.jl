@@ -198,6 +198,23 @@ const OWN_LIMITED = own_priors(
 own_limited(x) = logdensity(OWN_LIMITED, x)
 const OWN_TURNED = own_priors(:week => T_PRIOR; qr = true)
 own_turned(x) = logdensity(OWN_TURNED, x)
+# More than 8 coefficients, groups and rows, with a name beside each. A vector
+# of a name and a number that grows inside a gradient is right in Enzyme when
+# it is short, and wrong without an error when it is long.
+const WIDE_TABLE = [
+    (; age = Symbol(:age, age), place, week = week / 4)
+        for week in 1:2 for place in 1:9 for age in 1:10
+]
+const WIDE = to_logdensity(
+    uncertain(
+        predictor(
+            @formula(logit(p) ~ 1 + age + week + (1 | place)), WIDE_TABLE
+        ),
+        Level(:age, :age2) => 0.5, Level(:age, :age3) => T_PRIOR,
+        Level(:age, :age4) => Laplace(), Level(:age, :age5) => Normal(0, 2)
+    ), [mod(i, 7) for i in eachindex(WIDE_TABLE)]; loglik = deaths_score
+)
+wide(x) = logdensity(WIDE, x)
 
 # One coefficient held at a number, without and with `qr`.
 held_effects(; keywords...) =
@@ -341,6 +358,10 @@ function problems()
         (
             name = "posterior, priors of two types and qr", f = own_turned,
             x = start(4),
+        ),
+        (
+            name = "posterior, many coefficients and groups", f = wide,
+            x = abs.(start(20)) / 3,
         ),
         (name = "posterior, qr", f = turned, x = abs.(start(8))),
         (

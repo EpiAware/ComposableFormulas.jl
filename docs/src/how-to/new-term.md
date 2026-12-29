@@ -81,6 +81,9 @@ A term with arrays and no such method is refused too, so return `()` if none of 
 Hold numbers in arrays, and not as single `Float64` fields.
 Enzyme cannot copy an object that has both, and Wren copies the arguments of a model.
 
+In `row_effects`, fill an array of a known size, and do not grow one with `push!`.
+Enzyme can lose part of the gradient of a vector that grows, without an error.
+
 ## Groups
 
 `(trend(day) | place)` calls `read_term` with a last argument, `:place`, and names the parameters `trend_place`.

@@ -63,6 +63,11 @@ rows of that table, with the same parameters.
 A single row, as in `predictor(E, (; age = :adult))`, gives one number and not a
 vector.
 
+Build a predictor outside the function whose gradient a fit takes, and pass
+only its parameters in.
+ForwardDiff and Enzyme both stop with an error if the formula is built inside,
+for instance to put estimated values in a column of the table.
+
 # Arguments
 - `formula`: a formula from `@formula`.
 - `table`: any Tables.jl table, such as a `DataFrame` or a vector of named
@@ -210,7 +215,7 @@ function predictor(
     filter!(!_is_offset, rhs)
     apart = _separate(separate)
     own = map(t -> _own_term(t, data, known, apart), rhs)
-    coef = _coefficients(rhs[own .=== nothing], known)
+    coef, processed = _coefficients(rhs[own .=== nothing], known)
     parts = Pair{Symbol, Any}[]
     coef === nothing || push!(parts, :coef => coef)
     for (name, part) in filter(!isnothing, own)
@@ -231,9 +236,10 @@ function predictor(
     )
     terms = _pool(NamedTuple(parts), apart, groups, table, levels)
     terms = _centre(terms, centred, data)
-    _asks_for(qr) && (terms = _rotate(terms, (;), data))
+    _asks_for(qr) && (terms = _rotate(terms, (;), data, processed))
     return _predictor(
-        terms, inverse, formula, table, (;), by, centred, separate, qr
+        terms, inverse, formula, table, (;), by, centred, separate, qr;
+        processed
     )
 end
 
@@ -304,7 +310,7 @@ function _centre(parts, group, data, rule)
         )
     )
     coef = get(parts, :coef, nothing)
-    coef !== nothing && first(coef.term.terms) isa InterceptTerm{true} ||
+    coef isa Coefficients && _has_intercept(coef) ||
         throw(
         ArgumentError(
             "`centred = :$group` needs an intercept in the formula, as in " *
@@ -312,9 +318,8 @@ function _centre(parts, group, data, rule)
         )
     )
     which = _which(rule, part.levels, data[part.group], group)
-    (; term, levels, numeric) = coef
     return merge(
-        parts, (; coef = Coefficients(term, levels, numeric, true, nothing)),
+        parts, (; coef = _with(coef; centred = true)),
         NamedTuple{(group,)}((Centred(part, which),))
     )
 end
@@ -357,19 +362,9 @@ function _inverse_link(t::FunctionTerm)
                 "`InverseFunctions.inverse`"
         )
     )
-    return _with_right_gradient(f)
+    return f
 end
 _inverse_link(t) = _throw_left()
-# In Reactant.jl 0.2.328 the gradient of `atanh` has the wrong sign, without an
-# error, and `acoth` calls it. These are the inverses of `tanh` and `coth`. Its
-# numbers are not `Real`, so for any other they are the functions of Julia.
-_with_right_gradient(f) = f
-_with_right_gradient(::typeof(atanh)) = _atanh
-_with_right_gradient(::typeof(acoth)) = _acoth
-_atanh(x::Real) = atanh(x)
-_atanh(x) = (log1p(x) - log1p(-x)) / 2
-_acoth(x::Real) = acoth(x)
-_acoth(x) = _atanh(inv(x))
 @noinline _throw_left() = throw(
     ArgumentError(
         "the left side of the formula has to be a name, as in `mu`, or a " *
@@ -541,17 +536,8 @@ function _coefficients(plain, known)
             levels[column] = _several(unique(x), column)
         end
     end
-    # The contrasts depend on the levels alone, so the schema reads those.
-    source = merge(known, NamedTuple(levels))
-    hints = Dict{Symbol, Any}(
-        column => DummyCoding(; levels = l) for (column, l) in levels
-    )
-    zero_left = FormulaTerm(ConstantTerm(0), Tuple(plain))
-    term = apply_schema(
-        zero_left, schema(Term.(columns), source, hints), StatisticalModel
-    ).rhs
-    coef = Coefficients(term, levels, numeric)
-    return isempty(labels(coef)) ? nothing : coef
+    coef, processed = Coefficients(plain, levels, numeric)
+    return isempty(labels(coef)) ? nothing : coef, processed
 end
 
 function _several(levels, column)
