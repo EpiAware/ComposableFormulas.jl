@@ -3,6 +3,19 @@
 # This page is for anyone with data that depend on age, place or other groups, who wants to estimate the effects.
 # It assumes you have read [Effects of groups](@ref groups).
 # The example estimates the risk of death by age and place, from counts of cases and deaths.
+# The code on this page uses these packages:
+#
+# ```julia
+# using Pkg
+# Pkg.add([
+#     PackageSpec(url = "https://github.com/EpiAware/ComposableFormulas.jl"),
+#     PackageSpec(url = "https://github.com/EpiAware/DistributionsInference.jl", rev = "dev"),
+# ])
+# Pkg.add([
+#     "StatsModels", "Distributions", "DataFramesMeta", "AlgebraOfGraphics",
+#     "CairoMakie", "StableRNGs", "Wren", "ForwardDiff"
+# ])
+# ```
 #
 # ## The data
 #
@@ -24,6 +37,8 @@ truth = (
 )
 deaths = rand.(StableRNG(1), Binomial.(300, risk(truth)));
 
+# `deaths` has 24 counts, one for each age in each place.
+#
 # ## The priors
 #
 # Every parameter has a prior, which `priors` shows.
@@ -42,6 +57,7 @@ risk = effects(
 )
 priors(risk).place.σ
 
+# `σ` still has the default, half of a normal distribution, as only the prior of `fixed` was replaced.
 # A number in place of a distribution holds a parameter fixed, as in `place = (; σ = 0.5)`.
 #
 # ## The fit
@@ -63,6 +79,7 @@ chain = Wren.nuts(
     adtype = Wren.AutoForwardDiff(), progress = false
 );
 
+# `chain` has 1,000 draws of every parameter.
 # `to_turing` gives the same model for Turing, and `to_logdensity` a log density for any other sampler.
 #
 # With many records in each place, `centred = :place` in `effects` makes the fit much faster.

@@ -33,7 +33,7 @@ using StatsModels: CategoricalTerm, ConstantTerm, DummyCoding, FormulaTerm,
 using Tables: Tables
 using PrecompileTools: @compile_workload, @setup_workload
 using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS,
-    TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
+    TYPEDEF, TYPEDSIGNATURES
 
 # Register the standard EpiAware docstring conventions before any
 # docstrings are defined (see src/docstrings.jl).

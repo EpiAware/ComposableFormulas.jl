@@ -14,6 +14,8 @@ Everything else follows from this: the checks, the names of the parameters in
 a fit, and its default prior, which [`priors`](@ref) describes.
 Give `prior` where the range alone does not lead to a good one.
 
+The fields are internal: `size`, `lower`, `upper` and `prior`.
+
 # Arguments
 - `size`: the size of the parameter, nothing for a single number.
 

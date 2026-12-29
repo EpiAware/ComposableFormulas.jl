@@ -2,6 +2,19 @@
 #
 # This page is for anyone with a series in each place, some of which change faster than others.
 # It assumes you have read [Effects of groups](@ref groups) and [Fitting a formula](@ref fitting).
+# The code on this page uses these packages:
+#
+# ```julia
+# using Pkg
+# Pkg.add([
+#     PackageSpec(url = "https://github.com/EpiAware/ComposableFormulas.jl"),
+#     PackageSpec(url = "https://github.com/EpiAware/DistributionsInference.jl", rev = "dev"),
+# ])
+# Pkg.add([
+#     "StatsModels", "Distributions", "DataFramesMeta", "AlgebraOfGraphics",
+#     "CairoMakie", "StableRNGs", "Wren", "Mooncake"
+# ])
+# ```
 #
 # ## A walk in each place
 #
@@ -37,6 +50,8 @@ ComposableFormulas.at_rows(w::WalkTerm, data) =
 ComposableFormulas.row_effects(at::Vector{<:CartesianIndex}, θ) =
     cumsum(θ.σ .* θ.z; dims = 2)[at];
 
+# A formula can now have a walk for each place, whose steps have one `σ` or one for each place.
+#
 # ## Three ways to set `σ`
 #
 # | `separate` | `σ` |
@@ -52,6 +67,8 @@ growth = Walk()
 model = @formula(log(R) ~ 1 + (growth(day) | place))
 pooled = (; growth_place = (; σ = @formula(log(σ) ~ 1 + (1 | place))));
 
+# `model` is the same in all three, and `pooled` is the `separate` of the last one.
+#
 # ## Places with few days
 #
 # We draw counts for 8 places, where the first four have 20 days and the others fewer.
@@ -76,6 +93,7 @@ counts = rand.(
     )
 );
 
+# `counts` has a count for each of the 98 rows of `table`.
 # We fit both kinds of separate `σ` to the same counts.
 
 using DistributionsInference: to_parameters, to_wren

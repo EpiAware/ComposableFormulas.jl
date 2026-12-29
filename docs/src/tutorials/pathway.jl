@@ -2,6 +2,21 @@
 #
 # This page is for anyone who follows patients through several events, with delays and risks that depend on who they are.
 # It assumes you have read [Effects of groups](@ref groups).
+# The code on this page uses these packages:
+#
+# ```julia
+# using Pkg
+# Pkg.add([
+#     PackageSpec(url = "https://github.com/EpiAware/ComposableFormulas.jl"),
+#     PackageSpec(url = "https://github.com/EpiAware/DistributionsInference.jl", rev = "dev"),
+#     PackageSpec(url = "https://github.com/EpiAware/ComposedDistributions.jl", rev = "dev"),
+#     PackageSpec(url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "dev"),
+# ])
+# Pkg.add([
+#     "StatsModels", "Distributions", "DataFramesMeta", "AlgebraOfGraphics",
+#     "CairoMakie", "StableRNGs", "Wren", "ForwardDiff"
+# ])
+# ```
 #
 # ## A formula for each number
 #

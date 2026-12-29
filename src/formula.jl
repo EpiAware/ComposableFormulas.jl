@@ -673,7 +673,7 @@ p((; fixed = [logit(0.25)]))
  0.25
 ```
 """
-logit
+logit(p)
 
 @doc raw"""
     offset(x)
@@ -703,4 +703,4 @@ round.(cases((; fixed = [log(0.01)])); digits = 2)
  50.0
 ```
 """
-offset
+offset(x)
