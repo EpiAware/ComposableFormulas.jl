@@ -135,8 +135,9 @@ const TURNED_PARTLY = turned_problem(;
 turned_partly(x) = logdensity(TURNED_PARTLY, x)
 # An intercept alone, which is one number, and one prior for several numbers.
 one_number(formula; keywords...) = to_logdensity(
-    effects(formula, TABLE; priors = (; fixed = 2.5 * TDist(3)), keywords...), DEATHS;
-    loglik = deaths_score
+    effects(
+        formula, TABLE; priors = (; fixed = 2.5 * TDist(3)), keywords...
+    ), DEATHS; loglik = deaths_score
 )
 const ALONE = one_number(@formula(logit(p) ~ 1))
 alone(x) = logdensity(ALONE, x)
