@@ -10,11 +10,10 @@ using ComposableFormulas: AroundIntercept, Effects, ForEach, Mixed, Parameter,
     _priors_given, _turn_back, _unflatten, coefnames
 using Distributions: Distribution, Normal, UnivariateDistribution, insupport,
     logpdf, mean, median, product_distribution
-using InferenceAdapters: FlexiChains
 using LinearAlgebra: logabsdet
 import InferenceAdapters: estimated_rows, extra_logprior,
     extra_prior_state, model_priors, parameter_rows, reconstruct_rows,
-    to_parameter_distribution, to_parameters
+    reported_parameters, to_parameter_distribution
 
 # A fit works on the parameters, other than for a group that is centred in part
 # and the covariates of `qr`.
@@ -140,15 +139,10 @@ _sum_logpdf(prior, β) = logpdf(prior, β)
 _sum_logpdf(prior::UnivariateDistribution, β) = sum(b -> logpdf(prior, b), β)
 
 # The parameters, whatever the fit worked on.
-function to_parameters(
-        E::Effects, chain::FlexiChains.FlexiChain{Symbol}; kwargs...
-    )
-    raw = invoke(
-        to_parameters, Tuple{Any, FlexiChains.FlexiChain}, E, chain; kwargs...
-    )
-    _is_mixed(E) || _is_rotated(E) || _is_partly_held(E) || return raw
-    draws = map(eachindex(first(raw))) do i
-        x = reduce(vcat, vec(collect(draws[i])) for draws in raw)
+function reported_parameters(E::Effects, draws)
+    _is_mixed(E) || _is_rotated(E) || _is_partly_held(E) || return draws
+    each = map(eachindex(first(draws))) do i
+        x = reduce(vcat, vec(collect(values[i])) for values in draws)
         _by_name((), _unflatten(E, x))
     end
     level = _has_free_level(E) ? Symbol(_centred_group(E), ".level") : nothing
@@ -158,30 +152,26 @@ function to_parameters(
             row.name === :fixed && _is_partly_held(E)
     ]
     return NamedTuple{Tuple(names)}(
-        Tuple([draw[name] for draw in draws] for name in names)
+        Tuple([draw[name] for draw in each] for name in names)
     )
 end
 _by_name(name, x) = Dict{Symbol, Any}(Symbol(join(name, ".")) => x)
 _by_name(name, θ::NamedTuple) =
     reduce(merge, _by_name((name..., k), θ[k]) for k in keys(θ))
 
-# It fits a distribution to what a fit works on, and reads that from the
-# parameters above.
-function to_parameter_distribution(
-        E::Effects, chain::FlexiChains.FlexiChain; kwargs...
-    )
+# The law of a fit is over what the fit worked on. With these there are numbers
+# without a prior of their own, which `with_priors` could not replace.
+function to_parameter_distribution(E::Effects, chain; kwargs...)
     option = _is_rotated(E) ? "`qr`" :
-        _is_mixed(E) ? "a group that is centred in part" :
-        _is_partly_held(E) ? "a coefficient held at a number" : nothing
+        _is_mixed(E) ? "a group that is centred in part" : nothing
     option === nothing || throw(
         ArgumentError(
-            "`to_parameter_distribution` does not support $option. Leave it " *
-                "out of `effects`"
+            "`to_parameter_distribution` does not support $option. Fit " *
+                "without it, to use the result as a prior"
         )
     )
     return invoke(
-        to_parameter_distribution, Tuple{Any, FlexiChains.FlexiChain}, E,
-        chain; kwargs...
+        to_parameter_distribution, Tuple{Any, Any}, E, chain; kwargs...
     )
 end
 

@@ -9,7 +9,7 @@
 # using Pkg
 # Pkg.add([
 #     PackageSpec(url = "https://github.com/EpiAware/ComposableFormulas.jl"),
-#     PackageSpec(url = "https://github.com/EpiAware/DistributionsInference.jl", rev = "6a7a55670a"),
+#     PackageSpec(url = "https://github.com/EpiAware/DistributionsInference.jl", rev = "5585887ce0"),
 # ])
 # Pkg.add([
 #     "StatsModels", "Distributions", "DataFramesMeta", "AlgebraOfGraphics",
@@ -155,3 +155,16 @@ draw(
 # Each place borrows from the others, so the fit is closer to the true risks than the shares are.
 #
 # To get the risk for other rows, use the same chain with `from_inference(effects(risk, table), chain; each = true)`.
+#
+# ## A fit as the prior of the next
+#
+# When more data come in, the result can be the prior of the next fit.
+# With Bijectors loaded, `law = to_parameter_distribution(risk, chain)` is one distribution over all the parameters.
+# `to_wren(with_priors(risk, law), more_deaths; loglik)` then starts from it.
+# Both functions are from InferenceAdapters.
+#
+# - The next formula has to have the same `coefnames`, as the numbers are matched by their place.
+# - The distribution is a normal approximation.
+#   With groups it is too narrow: in our test the interval of `σ` was about 30% shorter than from both sets of data in one fit.
+#   Fit all the data at once where you can.
+# - It does not work after a fit with `qr` or `centred`.

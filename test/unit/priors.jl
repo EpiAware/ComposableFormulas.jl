@@ -415,8 +415,7 @@ end
 end
 
 @testitem "single coefficients can be held" setup = [Fitting] begin
-    using InferenceAdapters: estimated_rows, reconstruct_rows,
-        to_parameter_distribution
+    using InferenceAdapters: estimated_rows, reconstruct_rows
     using LinearAlgebra: I, logabsdet
     using StableRNGs: StableRNG
     using Wren: Wren
@@ -492,9 +491,6 @@ end
     @test all(β -> β[4] == 0.25, found.fixed)
     @test length(from_inference(effects(E, table[1:2]), chain; each = true)) ==
         length(found.fixed)
-    @test_throws "a coefficient held at a number" to_parameter_distribution(
-        E, chain
-    )
     # Every one held is `fixed` held as a whole.
     every = effects(f, table; priors = (; fixed = names .=> 1:6))
     @test priors(every).fixed == 1:6
@@ -677,4 +673,74 @@ end
         end
         @test one ≈ several
     end
+end
+
+@testitem "a fit can be the prior of the next" setup = [Fitting] begin
+    using InferenceAdapters: parameter_names, to_parameter_distribution
+    using StableRNGs: StableRNG
+    using Statistics: mean, std
+    using Turing: Turing
+    using Wren: Wren
+
+    # Two halves of the data, one after the other, and both at once.
+    fit(E, y, loglik = score) = Wren.nuts(
+        StableRNG(3), to_wren(E, y; loglik), 2000, 1;
+        adtype = Wren.AutoForwardDiff(), progress = false
+    )
+    at_once(p, both) = sum(half -> score(p, half), both)
+    function in_turn(E, halves)
+        law = to_parameter_distribution(E, fit(E, halves[1]))
+        next = with_priors(E, law)
+        return law, to_parameters(next, fit(next, halves[2]))
+    end
+    f = @formula(logit(p) ~ 1 + age)
+    risk = effects(f, people)((; truth.fixed))
+    halves = [rand.(StableRNG(i), died.(risk)) for i in 1:2]
+    held = (; fixed = ["age: adult" => 1])
+    for (priors, name) in ((;) => :fixed, held => :fixed_estimated)
+        E = effects(f, people; priors)
+        law, found = in_turn(E, halves)
+        @test parameter_names(law) == [name]
+        both = to_parameters(E, fit(E, halves, at_once))
+        @test all(abs.(mean(found.fixed) .- mean(both.fixed)) .< 0.01)
+        @test std(found.fixed) ≈ std(both.fixed) rtol = 0.1
+        # One half alone is less sure.
+        alone = to_parameters(E, fit(E, halves[2]))
+        @test std(last.(found.fixed)) < 0.85 * std(last.(alone.fixed))
+    end
+
+    # With groups the normal law is only near, so this checks the centre alone.
+    R = effects(formula, people)
+    halves = [rand.(StableRNG(i), died.(R(truth))) for i in 1:2]
+    law, found = in_turn(R, halves)
+    @test parameter_names(law) == [:fixed, Symbol("place.σ"), Symbol("place.z")]
+    both = to_parameters(R, fit(R, halves, at_once))
+    spread = std(both.fixed)
+    @test all(abs.(mean(found.fixed) .- mean(both.fixed)) .< spread)
+
+    # A fit that worked on other numbers cannot be passed on.
+    square = [(; a = i, b = i^2) for i in 1:5]
+    @test_throws "does not support `qr`" to_parameter_distribution(
+        effects(@formula(y ~ 1 + a + b), square; qr = true), zeros(3, 2)
+    )
+    E = effects(formula, people; centred = :place)
+    law = to_parameter_distribution(E, fit(E, halves[1]))
+    @test_throws "no prior of its own" with_priors(E, law)
+end
+
+@testitem "parameters are read through other priors" setup = [Fitting] begin
+    table = [(; a = i, b = i^2, place) for i in 1.0:6.0 for place in 1:2]
+    f = @formula(y ~ 1 + a + b + (1 | place))
+    E = effects(f, table; qr = true, centred = (; place = [1]))
+    x = [0.1, -0.2, 0.3, 0.4, 0.5, -0.6]
+    whole = to_parameters(E, reshape(x, :, 1))
+    @test keys(whole) == (:fixed, Symbol("place.σ"), Symbol("place.level"))
+    # Held through `with_priors`, `σ` keeps its value and is not reported.
+    w = with_priors(E, Symbol("place.σ") => nothing)
+    σ = median(truncated(Normal(0, 0.5); lower = 0))
+    part = to_parameters(w, reshape(x[[1:3; 5:6]], :, 1))
+    @test keys(part) == (:fixed, Symbol("place.level"))
+    @test part.fixed ≈ whole.fixed
+    same = to_parameters(E, reshape([x[1:3]; σ; x[5:6]], :, 1))
+    @test part[Symbol("place.level")] ≈ same[Symbol("place.level")]
 end
