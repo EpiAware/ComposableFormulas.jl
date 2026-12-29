@@ -329,9 +329,19 @@ function _inverse_link(t::FunctionTerm)
                 "`InverseFunctions.inverse`"
         )
     )
-    return f
+    return _with_right_gradient(f)
 end
 _inverse_link(t) = _throw_left()
+# In Reactant.jl 0.2.328 the gradient of `atanh` has the wrong sign, without an
+# error, and `acoth` calls it. These are the inverses of `tanh` and `coth`. Its
+# numbers are not `Real`, so for any other they are the functions of Julia.
+_with_right_gradient(f) = f
+_with_right_gradient(::typeof(atanh)) = _atanh
+_with_right_gradient(::typeof(acoth)) = _acoth
+_atanh(x::Real) = atanh(x)
+_atanh(x) = (log1p(x) - log1p(-x)) / 2
+_acoth(x::Real) = acoth(x)
+_acoth(x) = _atanh(inv(x))
 @noinline _throw_left() = throw(
     ArgumentError(
         "the left side of the formula has to be a name, as in `mu`, or a " *
