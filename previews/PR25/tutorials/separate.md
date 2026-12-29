@@ -6,7 +6,7 @@ This page is for anyone with a series in each place, some of which change faster
 using Pkg
 Pkg.add([
     PackageSpec(url = "https://github.com/EpiAware/ComposableFormulas.jl"),
-    PackageSpec(url = "https://github.com/EpiAware/DistributionsInference.jl", rev = "5585887ce0"),
+    PackageSpec(url = "https://github.com/EpiAware/DistributionsInference.jl", rev = "18ba246b3da2202d4c08a44c20949eb6c58a4413"),
 ])
 Pkg.add([
     "StatsModels", "Distributions", "DataFramesMeta", "AlgebraOfGraphics",
@@ -19,7 +19,7 @@ Pkg.add([
 In a random walk, `σ` is the size of the daily steps. This is a small one, made as in [Add a term from your own package](/how-to/new-term#new-term). [ComposableTimeSeries](https://composabletimeseries.epiaware.org/dev/) has ready-made models, and its page "Series in a formula using ComposableFormulas" uses them as terms.
 
 ```julia
-using ComposableFormulas: ComposableFormulas, Parameter, effects
+using ComposableFormulas: ComposableFormulas, Parameter, predictor
 using StatsModels, Distributions
 using DataFramesMeta, AlgebraOfGraphics, CairoMakie
 using StableRNGs: StableRNG
@@ -83,11 +83,11 @@ table = rows(days)
 
 rng = StableRNG(1)
 σ = exp.(log(0.2) .+ 0.4 .* randn(rng, 8))
-truth = effects(model, table; levels, separate = (; growth_place = :σ))
+truth = predictor(model, table; levels, separate = (; growth_place = :σ))
 counts = rand.(
     rng, Poisson.(
         truth(
-            (fixed = [2.5], growth_place = (; σ, z = randn(rng, 8, 20)))
+            (intercept = 2.5, growth_place = (; σ, z = randn(rng, 8, 20)))
         )
     )
 );
@@ -101,7 +101,7 @@ using Wren, Mooncake
 
 loglik(R, counts) = sum(logpdf.(Poisson.(R; check_args = false), counts))
 function fit(separate)
-    E = effects(model, table; levels, separate)
+    E = predictor(model, table; levels, separate)
     chain = Wren.nuts(
         StableRNG(2), to_wren(E, counts; loglik), 500, 1;
         adtype = Wren.DI.AutoMooncake(), progress = false
@@ -112,14 +112,14 @@ alone = fit((; growth_place = :σ))
 similar_places = fit(pooled);
 ```
 
-The chain of the pooled fit has the parameters of the formula for `σ`. `growth_place.σ.fixed` is its intercept, and `growth_place.σ.place.σ` how much places differ in it.
+The chain of the pooled fit has the parameters of the formula for `σ`. `growth_place.σ.intercept` is its intercept, and `growth_place.σ.place.σ` how much places differ in it.
 
 ```julia
 keys(similar_places)
 ```
 
 ```
-(:fixed, Symbol("growth_place.σ.fixed"), Symbol("growth_place.σ.place.σ"), Symbol("growth_place.σ.place.z"), Symbol("growth_place.z"))
+(:intercept, Symbol("growth_place.σ.intercept"), Symbol("growth_place.σ.place.σ"), Symbol("growth_place.σ.place.z"), Symbol("growth_place.z"))
 ```
 
 From these we get the `σ` of each place.
@@ -128,7 +128,7 @@ From these we get the `σ` of each place.
 σ_alone = reduce(hcat, alone[Symbol("growth_place.σ")])
 σ_pooled = mapreduce(
     (a, b, z) -> exp.(only(a) .+ b .* z), hcat,
-    similar_places[Symbol("growth_place.σ.fixed")],
+    similar_places[Symbol("growth_place.σ.intercept")],
     similar_places[Symbol("growth_place.σ.place.σ")],
     similar_places[Symbol("growth_place.σ.place.z")]
 )

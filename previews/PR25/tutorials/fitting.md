@@ -6,7 +6,7 @@ This page is for anyone with data that depend on age, place or other groups, who
 using Pkg
 Pkg.add([
     PackageSpec(url = "https://github.com/EpiAware/ComposableFormulas.jl"),
-    PackageSpec(url = "https://github.com/EpiAware/DistributionsInference.jl", rev = "5585887ce0"),
+    PackageSpec(url = "https://github.com/EpiAware/DistributionsInference.jl", rev = "18ba246b3da2202d4c08a44c20949eb6c58a4413"),
 ])
 Pkg.add([
     "StatsModels", "Distributions", "DataFramesMeta", "AlgebraOfGraphics",
@@ -19,7 +19,7 @@ Pkg.add([
 We choose the effects, and draw the deaths among 300 cases of each age in each place.
 
 ```julia
-using ComposableFormulas: effects, logit
+using ComposableFormulas: predictor, logit
 using StatsModels, Distributions
 using DataFramesMeta, AlgebraOfGraphics, CairoMakie
 using StableRNGs: StableRNG
@@ -28,9 +28,9 @@ ages = ["Child", "Adult", "Old"]
 places = ["North", "South", "East", "West", "Coast", "Hills", "City", "Lakes"]
 people = DataFrame([(; age, place) for place in places for age in ages])
 
-risk = effects(@formula(logit(p) ~ 1 + age + (1 | place)), people)
+risk = predictor(@formula(logit(p) ~ 1 + age + (1 | place)), people)
 truth = (
-    fixed = [-3.0, 1.0, 2.5],
+    intercept = -3.0, coef = [1.0, 2.5],
     place = (σ = 0.5, z = [-1.2, 0.3, 1.1, -0.2, 0.8, -0.9, 0.1, 0.4]),
 )
 deaths = rand.(StableRNG(1), Binomial.(300, risk(truth)));
@@ -45,22 +45,22 @@ Every parameter has a prior, which `priors` shows.
 ```julia
 using ComposableFormulas: priors
 
-priors(risk).fixed
+priors(risk).intercept
 ```
 
 ```
-3-element Vector{Distributions.Normal{Float64}}:
- Normal(0.0, 1.0)
- Normal(0.0, 1.0)
- Normal(0.0, 1.0)
+Normal distribution
+Parameters:
+  μ = 0.0
+  σ = 1.0
 ```
 
-These are on the scale of the link. On the logit scale `Normal(0, 1)` puts the risk for a child near a half, and we expect it to be far smaller. `priors` in `effects` replaces a prior by its name, and leaves the others as they are.
+These are on the scale of the link. On the logit scale `Normal(0, 1)` puts the risk for a child near a half, and we expect it to be far smaller. `priors` in `predictor` replaces a prior by its name, and leaves the others as they are. `coef` is the prior of every coefficient other than the intercept.
 
 ```julia
-risk = effects(
+risk = predictor(
     @formula(logit(p) ~ 1 + age + (1 | place)), people;
-    priors = (; fixed = [Normal(-3, 1), Normal(0, 2), Normal(0, 2)])
+    priors = (; intercept = Normal(-3, 1), coef = Normal(0, 2))
 )
 priors(risk).place.σ
 ```
@@ -74,7 +74,7 @@ Truncation:
   lower = 0.0
 ```
 
-`σ` still has the default, half of a normal distribution, as only the prior of `fixed` was replaced. A number in place of a distribution holds a parameter fixed, as in `place = (; σ = 0.5)`.
+`σ` still has the default, half of a normal distribution, as we did not replace it. A number in place of a distribution holds a parameter fixed, as in `place = (; σ = 0.5)`.
 
 ## The fit
 
@@ -95,7 +95,7 @@ chain = Wren.nuts(
 
 `chain` has 1,000 draws of every parameter. `to_turing` gives the same model for Turing, and `to_logdensity` a log density for any other sampler. For a formula without groups or series, `to_logdensity` with `priors = false` is the likelihood alone, for a maximum likelihood fit.
 
-With many records in each place, `centred = :place` in `effects` makes the fit much faster. With 20 places and 50 records in each it was about 50 times as fast in our test. The model is the same, but the chain has `place.level`, the intercept of each place, instead of `place.z`. Without it, a dense mass matrix gave about 6 times as many effective samples for each second there:
+With many records in each place, `centred = :place` in `predictor` makes the fit much faster. With 20 places and 50 records in each it was about 50 times as fast in our test. The model is the same, but the chain has `place.level`, the intercept of each place, instead of `place.z`. Without it, a dense mass matrix gave about 6 times as many effective samples for each second there:
 
 ```julia
 warmup_stages = Wren.DynamicHMC.default_warmup_stages(; M = Symmetric)
@@ -105,18 +105,18 @@ With few records in each place, use neither.
 
 If a few places have many records and most have almost none, centre only the few. `centred = (; place = >=(50))` centres each place with 50 or more rows in the table, and `centred = (; place = ["north"])` those that are named. With 3 places of 100 records and 17 of a single one, it was at least 3 times as fast as either of the others. If most places have more than that, `centred = :place` was the fastest.
 
-A number in place of a prior holds a parameter fixed, and pairs name single coefficients. `priors = (; fixed = ["age: Adult" => 0, "age: Old" => Normal(0, 0.5)])` holds the first at 0, gives the second its own prior, and leaves the others with the default.
+A number in place of a prior holds a parameter fixed, and pairs name single coefficients. `priors = (; coef = ["age: Adult" => 0, "age: Old" => Normal(0, 0.5)])` holds the first at 0, gives the second its own prior, and leaves the others with the default.
 
 With covariates that are correlated or far from 0, such as two temperatures, `qr = true` makes the fit faster. The model and the priors are the same, and `to_parameters` gives the usual coefficients.
 
 ## The effects
 
-`to_parameters` gives the draws of each parameter. The bars are 90% intervals, and the crosses the effects that drew the data.
+`to_parameters` gives the draws of each parameter. The bars are 90% intervals, and the crosses the effects that drew the data, both compared with a child.
 
 ```julia
-draws = reduce(hcat, to_parameters(risk, chain).fixed)
+draws = reduce(hcat, to_parameters(risk, chain).coef)
 estimates = DataFrame(
-    name = coefnames(risk).fixed, truth = truth.fixed,
+    name = coefnames(risk).coef, truth = truth.coef,
     lower = quantile.(eachrow(draws), 0.05),
     upper = quantile.(eachrow(draws), 0.95)
 )
@@ -131,7 +131,7 @@ draw(
 )
 ```
 
-The fit recovers all three.
+The fit recovers both.
 
 ## The risk in each group
 
@@ -160,13 +160,11 @@ draw(
 
 Each place borrows from the others, so the fit is closer to the true risks than the shares are.
 
-To get the risk for other rows, use the same chain with `from_inference(effects(risk, table), chain; each = true)`.
+To get the risk for other rows, use the same chain with `from_inference(predictor(risk, table), chain; each = true)`.
 
 ## A fit as the prior of the next
 
 When more data come in, the result can be the prior of the next fit. With Bijectors loaded, `law = to_parameter_distribution(risk, chain)` is one distribution over all the parameters. `to_wren(with_priors(risk, law), more_deaths; loglik)` then starts from it. Both functions are from InferenceAdapters.
-- The next formula has to have the same `coefnames`, as the numbers are matched by their place.
+- The distribution is a normal approximation. With groups, use `centred = :place` in both fits. In our tests the interval of `σ` was then up to 12% shorter than from both sets of data in one fit, and up to 40% without it. Fit all the data at once where you can.
 
-- The distribution is a normal approximation. With groups it is too narrow: in our test the interval of `σ` was about 30% shorter than from both sets of data in one fit. Fit all the data at once where you can.
-
-- It does not work after a fit with `qr` or `centred`.
+- It does not work after a fit with `qr`, whose numbers depend on the covariates of the first table.

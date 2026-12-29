@@ -13,7 +13,7 @@ Pkg.add(["StatsModels", "Distributions"])
 Here a random walk becomes a term. The user makes the model beside the formula, and calls it on a column.
 
 ```julia
-using ComposableFormulas: ComposableFormulas, Parameter, effects
+using ComposableFormulas: ComposableFormulas, Parameter, predictor
 using StatsModels
 
 struct Walk end        # the model
@@ -40,8 +40,8 @@ A formula can now hold it.
 
 ```julia
 trend = Walk()
-R = effects(@formula(log(R) ~ 1 + trend(day)), [(; day) for day in 1:5])
-R((fixed = [0.0], trend = (σ = 0.1, z = [0, 1, 1, -1, 2])))
+R = predictor(@formula(log(R) ~ 1 + trend(day)), [(; day) for day in 1:5])
+R((intercept = 0.0, trend = (σ = 0.1, z = [0, 1, 1, -1, 2])))
 ```
 
 ```ansi

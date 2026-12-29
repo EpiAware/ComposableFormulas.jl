@@ -4,7 +4,7 @@ These pages are for anyone who builds models in Julia, and needs a number in one
 
 ## A first example
 
-The risk of death rises with age. `effects` turns that sentence, written as a formula, into a function that gives a risk for each row of a table. The example uses these packages:
+The risk of death rises with age. `predictor` turns that sentence, written as a formula, into a function that gives a risk for each row of a table. The example uses these packages:
 
 ```julia
 using Pkg
@@ -13,31 +13,31 @@ Pkg.add(["StatsModels"])
 ```
 
 ```julia
-using ComposableFormulas: effects, logit
+using ComposableFormulas: predictor, logit
 using StatsModels
 
 ages = [(; age) for age in (:child, :adult, :old)]
-p = effects(@formula(logit(p) ~ 1 + age), ages)
+p = predictor(@formula(logit(p) ~ 1 + age), ages)
 ```
 
 ```ansi
-effects(@formula(logit(p) ~ 1 + age), 3 rows)
+predictor(@formula(logit(p) ~ 1 + age), 3 rows)
 ```
 
-`coefnames` says what each parameter is.
+`coefnames` says what each coefficient is.
 
 ```julia
 coefnames(p)
 ```
 
 ```ansi
-(fixed = ["(Intercept)", "age: adult", "age: old"],)
+(coef = ["age: adult", "age: old"],)
 ```
 
-The first is the risk for a child, on the logit scale, and the others compare each age with a child. `fixed` has a number for each.
+Each compares an age with a child, and `coef` has a number for each. `intercept` is the risk for a child, on the logit scale.
 
 ```julia
-risk = p((; fixed = [logit(0.01), 1.5, 3.5]))
+risk = p((intercept = logit(0.01), coef = [1.5, 3.5]))
 round.(risk; digits = 3)
 ```
 

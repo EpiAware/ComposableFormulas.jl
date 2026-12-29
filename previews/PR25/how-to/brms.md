@@ -37,8 +37,12 @@ This page is for people who write formulas in R, and lists what to write here. S
 
 - Data and weights go in the likelihood, as in [Fitting a formula](/tutorials/fitting#fitting).
 
-- Priors go in `priors`, by the name of the parameter, as in `priors = (; fixed = Normal(0, 0.5))`.
+- Priors go in `priors`, by the name of the parameter, as in `priors = (; coef = Normal(0, 0.5))`.
 
-- `set_prior("constant(0)", coef = "x")` is `priors = (; fixed = ["x" => 0])`.
+- The parameters are a named tuple, as in `(intercept = 0.0, coef = [0.2, -0.1])`. `intercept` is one number, and `coef` has every other coefficient.
 
-- `coefnames` says what each parameter is.
+- `intercept` is where every covariate is 0, and not at their average as for `class = Intercept`, so its prior is for that.
+
+- `set_prior("constant(0)", coef = "x")` is `priors = (; coef = ["x" => 0])`.
+
+- `coefnames` says what each coefficient is.
