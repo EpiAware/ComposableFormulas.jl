@@ -6,14 +6,14 @@ receives the number for each row.
 module ComposableFormulasDistributionsInferenceExt
 
 using ComposableFormulas: AroundIntercept, Effects, Mixed, Parameter,
-    PartlyHeld, Rotated,
-    _centred_logprior, _is_centred, _turn_back, _unflatten, coefnames, priors
+    PartlyHeld, Rotated, _centred_logprior, _drawn_in, _is_centred, _turn_back,
+    _unflatten, coefnames, priors
 using Distributions: Distribution, Normal, UnivariateDistribution, insupport,
     logpdf, mean, median, product_distribution
 using DistributionsInference: FlexiChains
 using LinearAlgebra: logabsdet
 import DistributionsInference: estimated_rows, extra_logprior,
-    extra_prior_state, parameter_rows, reconstruct_rows,
+    extra_prior_state, model_priors, parameter_rows, reconstruct_rows,
     to_parameter_distribution, to_parameters
 
 # A fit works on the parameters, other than for a group that is centred in part
@@ -28,6 +28,18 @@ function estimated_rows(E::Effects)
     return filter(parameter_rows(E)) do row
         row.prior !== nothing || row.name in free
     end
+end
+# A likelihood alone cannot place the effects of a group or the steps of a
+# series. The coefficients can do without their priors.
+function model_priors(E::Effects)
+    drawn = [Symbol(join(path, ".")) for path in _drawn_in(E.info.terms)]
+    if _has_free_level(E)
+        group = _centred_group(E)
+        push!(drawn, _level_name(E, group), Symbol(group, ".z"))
+    end
+    return Symbol[
+        row.name for row in estimated_rows(E) if row.name in drawn
+    ]
 end
 function _free(E)
     level = _has_free_level(E) ? (_level_name(E, _centred_group(E)),) : ()

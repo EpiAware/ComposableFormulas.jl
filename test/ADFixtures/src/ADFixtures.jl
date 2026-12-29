@@ -133,6 +133,13 @@ const TURNED_PARTLY = turned_problem(;
     centred = (; place = [TABLE[1].place]), priors = (; place = (; σ = 0.4))
 )
 turned_partly(x) = logdensity(TURNED_PARTLY, x)
+# A regression with no priors.
+const NO_PRIORS = to_logdensity(
+    effects(
+        @formula(logit(p) ~ 1 + age + week + log(1 + week)), TABLE; qr = true
+    ), DEATHS; loglik = deaths_score, priors = false
+)
+no_priors(x) = logdensity(NO_PRIORS, x)
 # One coefficient held at a number, without and with `qr`.
 held_effects(; keywords...) = effects(
     @formula(logit(p) ~ 1 + age + week + log(1 + week) + (1 | place)), TABLE;
@@ -253,6 +260,7 @@ function problems()
             name = "posterior, one held and qr", f = one_held_turned,
             x = abs.(start(7)),
         ),
+        (name = "likelihood alone", f = no_priors, x = abs.(start(4)) / 3),
         (name = "posterior, qr", f = turned, x = abs.(start(8))),
         (
             name = "posterior, qr and a centred group", f = turned_centred,

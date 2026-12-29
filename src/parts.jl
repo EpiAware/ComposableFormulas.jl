@@ -201,6 +201,44 @@ parameters(p::Centred) = (
     σ = Parameter(; lower = 0),
     level = Parameter(length(p.groups.levels); prior = AroundIntercept()),
 )
+
+model_priors(::Fixed) = ()
+model_priors(::Groups) = (:z,)
+model_priors(::Centred) = (:level,)
+
+# The path to each parameter of a part whose prior is part of the model.
+function _drawn(p, name)
+    said, ps = model_priors(p), parameters(p)
+    # Coefficients are one parameter, and not a named tuple.
+    said === () && return []
+    said === nothing && return _undrawn(p, ps, name)
+    i = findfirst(!in(keys(ps)), said)
+    i === nothing || throw(
+        ArgumentError(
+            "`model_priors` of `$name` has `$(said[i])`, and its parameters " *
+                "are " * _list(keys(ps))
+        )
+    )
+    return [(k,) for k in said]
+end
+# A guess could be wrong without a message, so a term with arrays has to say.
+function _undrawn(p, ps, name)
+    arrays = [k for (k, x) in pairs(ps) if !(x isa Parameter{0})]
+    isempty(arrays) || throw(
+        ArgumentError(
+            "the term `$name` does not say whether the prior of " *
+                _list(arrays) * " is part of the model. The package that it " *
+                "is from needs a method of " *
+                "`ComposableFormulas.model_priors` for $(nameof(typeof(p)))"
+        )
+    )
+    return []
+end
+_drawn_in(terms) = [
+    (name, path...) for (name, term) in pairs(terms)
+        for path in _drawn(term, name)
+]
+
 # In place of a prior for `level`, as it depends on two other parameters.
 struct AroundIntercept end
 
