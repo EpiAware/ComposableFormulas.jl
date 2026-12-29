@@ -559,6 +559,23 @@ end
     ) ≈ expected
 end
 
+@testitem "`tanh` and `coth` on the left side" begin
+    using ComposableFormulas: ComposableFormulas, predictor
+    using StatsModels
+
+    table = [(; x) for x in (0.1, 0.4)]
+    near = predictor(@formula(tanh(m) ~ 1 + x), table)
+    far = predictor(@formula(coth(m) ~ 1 + x), table)
+    @test near((intercept = 0.2, coef = [0.5])) == atanh.([0.25, 0.4])
+    @test far((intercept = 2.0, coef = [0.5])) == acoth.([2.05, 2.2])
+    # What a number that is not a `Real` gets, as one that Reactant traces.
+    _atanh, _acoth = ComposableFormulas._atanh, ComposableFormulas._acoth
+    for x in (-0.99, -0.3, 1.0e-9, 0.7)
+        @test real(_atanh(complex(x))) ≈ atanh(x)
+        @test real(_acoth(complex(inv(x)))) ≈ atanh(x)
+    end
+end
+
 @testitem "a parameter can be a number that is not a `Real`" begin
     using ComposableFormulas: predictor
     using StatsModels
