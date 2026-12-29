@@ -528,3 +528,67 @@ end
         (; fixed = [0.5], place = (; σ = 0.2, level))
     ) ≈ expected
 end
+
+@testitem "a matrix with a row for each group of a table" begin
+    using ComposableFormulas: ComposableFormulas, effects
+    using StatsModels
+
+    # The ages are not in order, and nobody in the south is 65.
+    groups = [
+        (; age, place) for place in (:north, :south) for age in (65, 0, 18)
+            if (age, place) != (65, :south)
+    ]
+    rows = [(; group..., day) for day in 1:4 for group in groups]
+    f = @formula(mu ~ 1 + age + place * day)
+    θ = (; fixed = [0.1, 0.02, 0.5, -0.3, 0.07])
+    exact = [
+        0.1 + 0.02g.age + (g.place == :south) * (0.5 + 0.07d) - 0.3d
+            for g in groups, d in 1:4
+    ]
+    E = effects(f, rows; by = (groups, :day))
+    @test (@inferred E(θ)) ≈ exact
+    # The order is that of `groups`, for any table and any order of the rows.
+    order = sortperm(sin.(1:20))
+    mixed = effects(f, rows[order]; levels = rows, by = (groups, :day))
+    @test mixed(θ) ≈ exact
+    @test effects(E, rows[order])(θ) ≈ exact
+    @test effects(E, rows[[2:5; 1]])(θ) ≈ exact[:, 1:1]
+    turned = [groups[i] for i in 5:-1:1]
+    columns = (;
+        place = [g.place for g in turned], age = [g.age for g in turned],
+    )
+    @test effects(f, rows; by = (:day, columns))(θ) ≈ exact[5:-1:1, :]'
+    @test effects(f, rows[1:5]; by = (groups,))(θ) ≈ exact[:, 1]
+    @test effects(E, rows[7])(θ) ≈ exact[2, 2]
+    # A column of the groups that the formula does not read still counts.
+    @test effects(@formula(mu ~ 0 + day), rows; by = (groups, :day))(
+        (; fixed = [2])
+    ) == [2d for _ in groups, d in 1:4]
+    # Changing the table afterwards changes nothing.
+    reverse!(groups)
+    @test effects(E, rows)(θ) ≈ exact
+    reverse!(groups)
+    @test endswith(
+        sprint(show, E), "20 rows; by = (5 groups of age & place, :day))"
+    )
+
+    given(rows, by) = effects(f, rows; by)
+    @test_throws "no row for `age = 18`, `place = south`, `day = 4`" given(
+        rows[1:19], (groups, :day)
+    )
+    @test_throws ["row 1 is for `age = 65`, `place = north`", "not in"] given(
+        rows, (groups[2:5], :day)
+    )
+    @test_throws "rows 1 and 21 are both for `age = 65`" given(
+        rows[[1:20; 1]], (groups, :day)
+    )
+    @test_throws "`age = 0`, `place = north` twice" given(
+        rows, (groups[[1:5; 2]], :day)
+    )
+    @test_throws "different columns" given(rows, (groups, :place, :day))
+    @test_throws "no column `sex`" given(
+        rows, ([(; sex = :f), (; sex = :m)], :day)
+    )
+    @test_throws "`by = (groups, :day)`" given(rows, ((:age, :place), :day))
+    @test_throws "`by = (groups, :day)`" given(rows, ((; age = 1), :day))
+end

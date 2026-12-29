@@ -4,7 +4,7 @@ function Base.show(io::IO, E::Effects)
     unit = rows == 1 ? "row" : "rows"
     print(io, "effects(@formula(", _text(formula), "), $rows $unit")
     options = String[]
-    by === nothing || push!(options, "by = $by")
+    by === nothing || push!(options, "by = $(_by_text(by))")
     centred === nothing || push!(options, "centred = $(_centred_text(centred))")
     isempty(separate) || push!(options, "separate = " * _text(separate))
     qr && push!(options, "qr = true")
@@ -16,6 +16,11 @@ _text(t::NamedTuple) =
     "(; " * join(("$k = $(_inside(v))" for (k, v) in pairs(t)), ", ") * ")"
 _text(name::Symbol) = repr(name)
 _text(names::Tuple{Symbol, Vararg{Symbol}}) = repr(names)
+_by_text(sides) = length(sides) == 1 ? _side_text(only(sides)) :
+    "(" * join(map(_side_text, sides), ", ") * ")"
+_side_text(name::Symbol) = repr(name)
+_side_text(groups::NamedTuple) =
+    "$(length(first(groups))) groups of " * join(keys(groups), " & ")
 _centred_text(group) = repr(group)
 _centred_text(centred::NamedTuple{K}) where {K} =
     "(; $(only(K)) = $(_rule_text(only(centred))))"
