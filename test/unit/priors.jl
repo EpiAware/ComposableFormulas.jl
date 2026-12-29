@@ -264,7 +264,16 @@ end
     @test DynamicPPL.logjoint(
         to_turing(E, deaths; loglik = score), (; d = θ)
     ) ≈ density(E, [coefs; σ; level[1:4]; z[5:9]]) rtol = 1.0e-10
-    @test_throws "centred in part" to_parameter_distribution(E, chain)
+    # The result is only the prior of a formula with the same places centred.
+    law = to_parameter_distribution(E, chain)
+    @test with_priors(E, law) isa Any
+    @test_throws "values are for 1, 2, 3, 4, and" with_priors(
+        make(; centred = (; place = [1, 2, 3])), law
+    )
+    @test_throws "values are for" with_priors(
+        make(; centred = (; place = [6, 7, 8, 9])), law
+    )
+    @test_throws "place.level" with_priors(plain, law)
 
     # With `σ` fixed, and one draw for each column.
     held = make(; centred = (; place = [2, 9]), priors = (; place = (; σ)))
@@ -387,7 +396,9 @@ end
     @test DynamicPPL.logjoint(
         to_turing(E, y; loglik = score), (; d = θ)
     ) ≈ logdensity(problem(E), x)
-    @test_throws "does not support `qr`" to_parameter_distribution(E, fit(E))
+    @test_throws "does not support `qr`, whose numbers" to_parameter_distribution(
+        E, fit(E)
+    )
 
     # A joint prior is as right as one for each coefficient.
     joint = make(;
@@ -766,9 +777,15 @@ end
     @test_throws "does not support `qr`" to_parameter_distribution(
         predictor(@formula(y ~ 1 + a + b), square; qr = true), zeros(3, 2)
     )
+    # It is close when the places are centred, for `σ` as well.
     E = predictor(formula, people; centred = :place)
-    law = to_parameter_distribution(E, fit(E, halves[1]))
-    @test_throws "no prior of its own" with_priors(E, law)
+    law, found = in_turn(E, halves)
+    both = to_parameters(E, fit(E, halves, at_once))
+    for name in (:intercept, Symbol("place.σ"))
+        spread = std(both[name])
+        @test abs(mean(found[name]) - mean(both[name])) < 0.25 * spread
+        @test std(found[name]) ≈ spread rtol = 0.25
+    end
 end
 
 @testitem "a fit is only the prior of the same parameters" setup =

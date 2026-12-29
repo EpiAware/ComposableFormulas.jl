@@ -165,6 +165,7 @@ draw(
 # Both functions are from InferenceAdapters.
 #
 # - The distribution is a normal approximation.
-#   With groups it is too narrow: in our test the interval of `σ` was about 30% shorter than from both sets of data in one fit.
+#   With groups, use `centred = :place` in both fits.
+#   In our tests the interval of `σ` was then up to 12% shorter than from both sets of data in one fit, and up to 40% without it.
 #   Fit all the data at once where you can.
-# - It does not work after a fit with `qr` or `centred`.
+# - It does not work after a fit with `qr`, whose numbers depend on the covariates of the first table.
