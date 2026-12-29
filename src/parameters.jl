@@ -14,7 +14,8 @@ _shape(ps::NamedTuple) = map(_shape, ps)
 
 # `name` is a symbol, or a tuple of the term and its parameter. It becomes text
 # only in an error, as this runs on every call.
-_check(::Shape{0}, x::Real, name) = _refuse_own_derivative(x)
+# Any number, as one that Reactant.jl traces is not a `Real`.
+_check(::Shape{0}, x::Number, name) = _refuse_own_derivative(x)
 function _check(p::Shape{N}, x::AbstractArray{<:Any, N}, name) where {N}
     size(x) == p.size || _throw_size(p, x, name)
     return _refuse_own_derivative(x)

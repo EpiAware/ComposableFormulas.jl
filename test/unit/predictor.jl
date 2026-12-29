@@ -559,6 +559,33 @@ end
     ) ≈ expected
 end
 
+@testitem "a parameter can be a number that is not a `Real`" begin
+    using ComposableFormulas: predictor
+    using StatsModels
+
+    # As the numbers that Reactant traces are.
+    struct Traced <: Number
+        value::Float64
+    end
+    Base.:+(a::Traced, b::Traced) = Traced(a.value + b.value)
+    Base.:*(a::Traced, b::Number) = Traced(a.value * b)
+    Base.exp(a::Traced) = Traced(exp(a.value))
+    value(x) = x.value
+
+    table = [(; place, day) for place in (:n, :s) for day in 1:3]
+    R = predictor(@formula(log(R) ~ 1), table)
+    @test value.(R((; intercept = Traced(0.5)))) == R((; intercept = 0.5))
+    # Beside a group, where `σ` is one number too.
+    E = predictor(@formula(log(R) ~ 1 + (1 | place)), table)
+    θ = (; intercept = 0.5, place = (σ = 0.2, z = [1.0, -1.0]))
+    traced = (;
+        intercept = Traced(0.5), place = (σ = Traced(0.2), z = [1.0, -1.0]),
+    )
+    @test value.(E(traced)) == E(θ)
+    @test_throws "has to be one number" R((; intercept = [0.5]))
+    @test_throws "has to be one number" R((; intercept = "0.5"))
+end
+
 @testitem "a matrix with a row for each group of a table" begin
     using ComposableFormulas: ComposableFormulas, predictor
     using StatsModels
