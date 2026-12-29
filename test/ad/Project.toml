@@ -26,7 +26,7 @@ ADFixtures = {path = "../ADFixtures"}
 ComposableFormulas = {path = "../.."}
 ComposedDistributions = {rev = "b7e1e9c8cfa4c7c169b2227028089cbf1849c1b1", url = "https://github.com/EpiAware/ComposedDistributions.jl"}
 ConvolvedDistributions = {rev = "50dd8aceaec2e9a1fd80be0920699bbb970940a7", url = "https://github.com/EpiAware/ConvolvedDistributions.jl"}
-DistributionsInference = {rev = "acab3dac7ec6b51ea7795750fab3395e76265077", url = "https://github.com/EpiAware/DistributionsInference.jl"}
+DistributionsInference = {rev = "5c623ed0b73b6145f9664e8f91d1668719855e20", url = "https://github.com/EpiAware/DistributionsInference.jl"}
 EpiAwareADTools = {rev = "a86c2d625f596aa5c1ce34a2812d2cd71fc99a2b", url = "https://github.com/EpiAware/EpiAwareADTools.jl"}
 EpiAwarePackageTools = {rev = "3997689fd3c72a1757cfa03c8ff10edfbc2a86bc", url = "https://github.com/EpiAware/EpiAwarePackageTools.jl"}
 

@@ -40,6 +40,18 @@ mean(priors(R).place.σ)
 """
 function priors end
 
+# One prior for every element of an array. A fit is faster with the one than
+# with an array of them, so it is kept as it was given.
+struct ForEach{D, N}
+    prior::D
+    size::Dims{N}
+end
+# The same as `priors`, with a `ForEach` where one prior was given.
+function _priors_given end
+_filled(prior) = prior
+_filled(each::ForEach) = fill(each.prior, each.size)
+_filled(priors::NamedTuple) = map(_filled, priors)
+
 function _priors_hint(io, err, argtypes, kwargs)
     err.f === priors && !isempty(argtypes) && argtypes[1] <: Effects &&
         print(io, "\nRun `using Distributions` first.")

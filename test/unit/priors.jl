@@ -517,3 +517,43 @@ end
         build(["a" => 0, "b" => limited]; qr = true), y; loglik = score
     )
 end
+
+@testitem "one prior for several numbers stays one" setup = [Fitting] begin
+    using DistributionsInference: parameter_rows
+
+    table = [(; a = i, b = i^2, place) for i in 1.0:6.0 for place in 1:2]
+    f = @formula(mu ~ 1 + a + b + (1 | place))
+    laws(; keywords...) = [
+        r.name => r.prior
+            for r in parameter_rows(effects(f, table; keywords...))
+    ]
+    given(fixed) = last(first(laws(; priors = (; fixed))))
+    half = truncated(Normal(0, 0.5); lower = 0)
+    t = TDist(3)
+    @test laws() == [
+        :fixed => Normal(0, 1), Symbol("place.σ") => half,
+        Symbol("place.z") => Normal(0, 1),
+    ]
+    @test given(t) === t
+    # The same if every one is left to the default, or all but those held.
+    @test given(["a" => nothing]) === Normal(0, 1)
+    @test given(["a" => 0.5]) === Normal(0, 1)
+    @test given([0.5, nothing, nothing]) === Normal(0, 1)
+    # Priors given one by one are not compared.
+    @test given([t, t, t]) isa Distribution{Multivariate}
+    @test given(["a" => t]) isa Distribution{Multivariate}
+    mixed = laws(; centred = (; place = [1]))
+    @test last(mixed) == (Symbol("place.z") => Normal(0, 1))
+
+    # Every form has the same log density, also when `qr` moves the prior.
+    y = zeros(12)
+    normal(m, y) = sum(logpdf.(Normal.(m, 1), y))
+    x = [0.1, -0.2, 0.3, 0.4, 0.5, -0.6]
+    for qr in (false, true), prior in (Normal(0, 2), t)
+        one, several = map((prior, fill(prior, 3))) do fixed
+            E = effects(f, table; priors = (; fixed), qr)
+            logdensity(to_logdensity(E, y; loglik = normal), x)
+        end
+        @test one ≈ several
+    end
+end

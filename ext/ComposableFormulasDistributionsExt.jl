@@ -4,11 +4,13 @@ Gives each parameter of a formula a prior, as a Distributions.jl distribution.
 module ComposableFormulasDistributionsExt
 
 using ComposableFormulas: AroundIntercept, ComposableFormulas, Effects,
-    Parameter, _given, _size_text
+    ForEach, Parameter, _filled, _given, _size_text
 using Distributions: Distribution, Normal, Uniform, Univariate,
     UnivariateDistribution, truncated
 
 ComposableFormulas.priors(E::Effects) =
+    _filled(ComposableFormulas._priors_given(E))
+ComposableFormulas._priors_given(E::Effects) =
     _priors(E.info.parameters, E.info.priors, "")
 
 _priors(ps::NamedTuple{K}, given, name) where {K} = NamedTuple{K}(
@@ -56,7 +58,7 @@ function _one(p::Parameter, given::_Element, name)
 end
 function _several(p::Parameter, given::UnivariateDistribution, name)
     _check_range(p, given, name)
-    return fill(given, p.size)
+    return ForEach(given, p.size)
 end
 # Numbers are fixed.
 const _Elements = Union{
@@ -83,6 +85,7 @@ function _several(p::Parameter, given, name)
     name == "fixed" && _is_mixed(given) || _throw_several(p, name)
     _check_size(p, given, name)
     foreach(g -> g === nothing || _check_range(p, g, name), given)
+    all(isnothing, given) && return ForEach(_default(p), p.size)
     return map(g -> something(g, _default(p)), given)
 end
 _is_mixed(given) = false

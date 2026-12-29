@@ -5,9 +5,10 @@ receives the number for each row.
 """
 module ComposableFormulasDistributionsInferenceExt
 
-using ComposableFormulas: AroundIntercept, Effects, Mixed, Parameter,
+using ComposableFormulas: AroundIntercept, Effects, ForEach, Mixed, Parameter,
     PartlyHeld, Rotated,
-    _centred_logprior, _is_centred, _turn_back, _unflatten, coefnames, priors
+    _centred_logprior, _is_centred, _turn_back, _unflatten, coefnames,
+    _filled, _priors_given
 using Distributions: Distribution, Normal, UnivariateDistribution, insupport,
     logpdf, mean, median, product_distribution
 using DistributionsInference: FlexiChains
@@ -20,7 +21,7 @@ import DistributionsInference: estimated_rows, extra_logprior,
 # and the covariates of `qr`.
 parameter_rows(E::Effects) =
     mapreduce(row -> _worked_on(E, row), vcat, _parameters(E))
-_parameters(E) = _rows((), priors(E), E.info.parameters)
+_parameters(E) = _rows((), _priors_given(E), E.info.parameters)
 
 # A row with no prior of its own is estimated if `extra_logprior` has one.
 function estimated_rows(E::Effects)
@@ -68,8 +69,7 @@ function _split(mixed, group, row)
     k = length(mixed.at) - n
     z = (;
         name = Symbol(group, ".z"), value = zeros(k),
-        prior = product_distribution(fill(Normal(0, 1), k)),
-        support = (-Inf, Inf),
+        prior = Normal(0, 1), support = (-Inf, Inf),
     )
     return n == 0 ? [z] : [(; row..., value = zeros(n)), z]
 end
@@ -78,7 +78,7 @@ end
 # prior of those stays on the coefficients, and `extra_logprior` adds it.
 _worked_on(E, row, held) = row
 function _worked_on(E, row, held::Union{PartlyHeld, Rotated})
-    given, names = _estimated(held, priors(E).fixed), coefnames(E).fixed
+    given, names = _estimated_priors(E, held), coefnames(E).fixed
     value = _centre(given)
     _is_rotated(E) || return (;
         row..., name = :fixed_estimated, value, prior = _joint(given),
@@ -87,12 +87,20 @@ function _worked_on(E, row, held::Union{PartlyHeld, Rotated})
     value = _turn_back(_rotation(E), value)
     return (; row..., name = :fixed_rotated, value, prior = nothing)
 end
+# If the others were all left to the default, it is one prior for them all.
+_estimated_priors(E, held) = _priors_given(E).fixed
+function _estimated_priors(E, held::PartlyHeld)
+    each = _estimated(held, _filled(_priors_given(E).fixed))
+    is_default = all(g -> g isa Union{Nothing, Real}, E.info.priors.fixed)
+    return is_default ? ForEach(first(each), size(each)) : each
+end
 _estimated(held, x) = x
 _estimated(held::PartlyHeld, x) = map(identity, x[held.at .> 1])
 function _check_no_limits(priors::AbstractArray, names)
     i = findfirst(d -> isfinite(minimum(d)) || isfinite(maximum(d)), priors)
     return i === nothing || _throw_limits(" for `$(names[i])`")
 end
+_check_no_limits(each::ForEach, names) = _check_no_limits(_filled(each), names)
 _check_no_limits(prior, names) =
     all(x -> insupport(prior, fill(x, length(names))), (-1.0e6, 1.0e6)) ||
     _throw_limits("")
@@ -106,7 +114,7 @@ _throw_limits(which) = throw(
 # The prior of the coefficients, and what the change to `fixed_rotated` adds to
 # the log density.
 extra_prior_state(E::Effects) = _is_rotated(E) ? (;
-        prior = _joint(_estimated(E.held.fixed, priors(E).fixed)),
+        prior = _joint(_estimated_priors(E, E.held.fixed)),
         change = first(logabsdet(_rotation(E).turn)),
     ) : nothing
 function extra_logprior(E::Effects, values, x, state)
@@ -116,7 +124,9 @@ function extra_logprior(E::Effects, values, x, state)
 end
 _fixed_logprior(::Nothing, held, θ) = 0.0
 _fixed_logprior((; prior, change), held, θ) =
-    logpdf(prior, _estimated(held, θ.fixed)) + change
+    _sum_logpdf(prior, _estimated(held, θ.fixed)) + change
+_sum_logpdf(prior, β) = logpdf(prior, β)
+_sum_logpdf(prior::UnivariateDistribution, β) = sum(b -> logpdf(prior, b), β)
 
 # The parameters, whatever the fit worked on.
 function to_parameters(
@@ -178,9 +188,11 @@ end
 
 # A number is fixed, so it has no prior.
 _joint(prior::Distribution) = prior
+_joint(each::ForEach) = each.prior
 _joint(priors::AbstractArray{<:Distribution}) = product_distribution(priors)
 _joint(value) = nothing
 _centre(prior::UnivariateDistribution) = median(prior)
+_centre(each::ForEach) = fill(median(each.prior), each.size)
 _centre(prior::Distribution) = mean(prior)
 _centre(priors::AbstractArray{<:Distribution}) = map(_centre, priors)
 _centre(value) = value

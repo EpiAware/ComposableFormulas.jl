@@ -12,7 +12,7 @@ using DifferentiationInterface: DifferentiationInterface
 import DifferentiationInterfaceTest as DIT
 import ForwardDiff, ReverseDiff, Enzyme, Mooncake
 using ComposableFormulas: ComposableFormulas, Parameter, effects, logit, offset
-using Distributions: Binomial, logpdf
+using Distributions: Binomial, TDist, logpdf
 using DistributionsInference: logdensity, to_logdensity
 using StatsModels: @formula
 
@@ -133,6 +133,21 @@ const TURNED_PARTLY = turned_problem(;
     centred = (; place = [TABLE[1].place]), priors = (; place = (; σ = 0.4))
 )
 turned_partly(x) = logdensity(TURNED_PARTLY, x)
+# An intercept alone, which is one number, and one prior for several numbers.
+one_number(formula; keywords...) = to_logdensity(
+    effects(formula, TABLE; priors = (; fixed = 2.5 * TDist(3)), keywords...), DEATHS;
+    loglik = deaths_score
+)
+const ALONE = one_number(@formula(logit(p) ~ 1))
+alone(x) = logdensity(ALONE, x)
+const ALONE_CENTRED =
+    one_number(@formula(logit(p) ~ 1 + (1 | place)); centred = :place)
+alone_centred(x) = logdensity(ALONE_CENTRED, x)
+const ONE_PRIOR = one_number(@formula(logit(p) ~ 1 + age + week))
+one_prior(x) = logdensity(ONE_PRIOR, x)
+const ONE_PRIOR_TURNED =
+    one_number(@formula(logit(p) ~ 1 + week + log(1 + week)); qr = true)
+one_prior_turned(x) = logdensity(ONE_PRIOR_TURNED, x)
 # One coefficient held at a number, without and with `qr`.
 held_effects(; keywords...) = effects(
     @formula(logit(p) ~ 1 + age + week + log(1 + week) + (1 | place)), TABLE;
@@ -227,6 +242,16 @@ function problems()
         (
             name = "posterior, one held and qr", f = one_held_turned,
             x = abs.(start(7)),
+        ),
+        (name = "posterior, an intercept alone", f = alone, x = start(1)),
+        (
+            name = "posterior, an intercept in the levels", f = alone_centred,
+            x = abs.(start(5)),
+        ),
+        (name = "posterior, one scaled t prior", f = one_prior, x = start(3)),
+        (
+            name = "posterior, one scaled t prior and qr", f = one_prior_turned,
+            x = start(3),
         ),
         (name = "posterior, qr", f = turned, x = abs.(start(8))),
         (
