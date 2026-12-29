@@ -1,6 +1,20 @@
 # From a formula to infections
 
-This page is for anyone who wants infections in several places, with a reproduction number R that differs between them. It assumes you have read [Effects of groups](/tutorials/groups#groups), and fits a renewal model for two places.
+This page is for anyone who wants infections in several places, with a reproduction number R that differs between them. It assumes you have read [Effects of groups](/tutorials/groups#groups), and fits a renewal model for two places. The code on this page uses these packages:
+
+```julia
+using Pkg
+Pkg.add([
+    PackageSpec(url = "https://github.com/EpiAware/ComposableFormulas.jl"),
+    PackageSpec(url = "https://github.com/EpiAware/DistributionsInference.jl", rev = "5585887ce0"),
+    PackageSpec(url = "https://github.com/EpiAware/ReproductionNumber.jl", rev = "8a0301a483"),
+    PackageSpec(url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "3cd1b98028"),
+])
+Pkg.add([
+    "StatsModels", "Distributions", "DataFramesMeta", "AlgebraOfGraphics",
+    "CairoMakie", "StableRNGs", "Wren", "ForwardDiff"
+])
+```
 
 ## R for each place and day
 
@@ -38,9 +52,26 @@ size(R(θ))
 
 There are 2 places and 60 days, whatever the order of the rows in the table. Without `by` the result would be one vector of 120 numbers, which a renewal model would read as 120 days of one place.
 
+Groups can be more than one column, such as each age in each place. Give `by` a table with a row for each of them, and the matrix has a row for each in that order:
+
+```julia
+groups = [(; age, place) for place in ["North", "South"] for age in ["Child", "Adult"]]
+by_group = effects(
+    @formula(log(R) ~ 1 + age + place),
+    [(; group..., day) for day in days for group in groups]; by = (groups, :day)
+)
+size(by_group((; fixed = [0.2, -0.1, 0.1])))
+```
+
+```
+(4, 60)
+```
+
+There are 4 groups and 60 days. A group can be left out of the table, if nobody is in it.
+
 ## The infections
 
-[ReproductionNumber](https://github.com/EpiAware/ReproductionNumber.jl) turns R into infections, here with a generation time of 5 days on average. CensoredDistributions works out its share on each whole day.
+[ReproductionNumber](https://reproductionnumber.epiaware.org/dev/) turns R into infections, here with a generation time of 5 days on average. CensoredDistributions works out its share on each whole day.
 
 ```julia
 using ReproductionNumber, CensoredDistributions, Distributions
@@ -87,10 +118,10 @@ R = effects(
 );
 ```
 
-[DistributionsInference](https://distributionsinference.epiaware.org/stable/) turns the formula into a part of a larger model. In a Wren model `r = R ~ part` draws the effects from their priors and gives R as the same matrix. The number of infections at the start is another unknown.
+[InferenceAdapters](https://distributionsinference.epiaware.org/dev/) turns the formula into a part of a larger model. In a Wren model `r = R ~ part` draws the effects from their priors and gives R as the same matrix. The number of infections at the start is another unknown.
 
 ```julia
-using DistributionsInference: from_inference, to_wren
+using InferenceAdapters: from_inference, to_wren
 using Wren, ForwardDiff
 
 @wren function epidemic(part, cases)

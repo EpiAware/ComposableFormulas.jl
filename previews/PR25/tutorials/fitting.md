@@ -1,6 +1,18 @@
 # Fitting a formula
 
-This page is for anyone with data that depend on age, place or other groups, who wants to estimate the effects. It assumes you have read [Effects of groups](/tutorials/groups#groups). The example estimates the risk of death by age and place, from counts of cases and deaths.
+This page is for anyone with data that depend on age, place or other groups, who wants to estimate the effects. It assumes you have read [Effects of groups](/tutorials/groups#groups). The example estimates the risk of death by age and place, from counts of cases and deaths. The code on this page uses these packages:
+
+```julia
+using Pkg
+Pkg.add([
+    PackageSpec(url = "https://github.com/EpiAware/ComposableFormulas.jl"),
+    PackageSpec(url = "https://github.com/EpiAware/DistributionsInference.jl", rev = "5585887ce0"),
+])
+Pkg.add([
+    "StatsModels", "Distributions", "DataFramesMeta", "AlgebraOfGraphics",
+    "CairoMakie", "StableRNGs", "Wren", "ForwardDiff"
+])
+```
 
 ## The data
 
@@ -23,6 +35,8 @@ truth = (
 )
 deaths = rand.(StableRNG(1), Binomial.(300, risk(truth)));
 ```
+
+`deaths` has 24 counts, one for each age in each place.
 
 ## The priors
 
@@ -60,14 +74,14 @@ Truncation:
   lower = 0.0
 ```
 
-A number in place of a distribution holds a parameter fixed, as in `place = (; σ = 0.5)`.
+`σ` still has the default, half of a normal distribution, as only the prior of `fixed` was replaced. A number in place of a distribution holds a parameter fixed, as in `place = (; σ = 0.5)`.
 
 ## The fit
 
-[DistributionsInference](https://distributionsinference.epiaware.org/stable/) turns the formula, the data and a likelihood into a model. The likelihood gets the risk for each row as a vector. You write it, so weights for the rows go there, as in `sum(weights .* logpdf.(...))`. A sampler can try values so far out that a risk rounds to 1, which `Binomial` refuses. With `check_args = false` it scores them, and the sampler turns back.
+[InferenceAdapters](https://distributionsinference.epiaware.org/dev/) turns the formula, the data and a likelihood into a model. The likelihood gets the risk for each row as a vector. You write it, so weights for the rows go there, as in `sum(weights .* logpdf.(...))`. A sampler can try values so far out that a risk rounds to 1, which `Binomial` refuses. With `check_args = false` it scores them, and the sampler turns back.
 
 ```julia
-using DistributionsInference: from_inference, to_parameters, to_wren
+using InferenceAdapters: from_inference, to_parameters, to_wren
 using Wren, ForwardDiff
 
 died(p) = Binomial(300, p; check_args = false)
@@ -79,7 +93,7 @@ chain = Wren.nuts(
 );
 ```
 
-`to_turing` gives the same model for Turing, and `to_logdensity` a log density for any other sampler.
+`chain` has 1,000 draws of every parameter. `to_turing` gives the same model for Turing, and `to_logdensity` a log density for any other sampler. For a formula without groups or series, `to_logdensity` with `priors = false` is the likelihood alone, for a maximum likelihood fit.
 
 With many records in each place, `centred = :place` in `effects` makes the fit much faster. With 20 places and 50 records in each it was about 50 times as fast in our test. The model is the same, but the chain has `place.level`, the intercept of each place, instead of `place.z`. Without it, a dense mass matrix gave about 6 times as many effective samples for each second there:
 
@@ -147,3 +161,12 @@ draw(
 Each place borrows from the others, so the fit is closer to the true risks than the shares are.
 
 To get the risk for other rows, use the same chain with `from_inference(effects(risk, table), chain; each = true)`.
+
+## A fit as the prior of the next
+
+When more data come in, the result can be the prior of the next fit. With Bijectors loaded, `law = to_parameter_distribution(risk, chain)` is one distribution over all the parameters. `to_wren(with_priors(risk, law), more_deaths; loglik)` then starts from it. Both functions are from InferenceAdapters.
+- The next formula has to have the same `coefnames`, as the numbers are matched by their place.
+
+- The distribution is a normal approximation. With groups it is too narrow: in our test the interval of `σ` was about 30% shorter than from both sets of data in one fit. Fit all the data at once where you can.
+
+- It does not work after a fit with `qr` or `centred`.

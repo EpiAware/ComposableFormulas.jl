@@ -1,6 +1,12 @@
 # Effects of groups
 
-This page is for anyone who needs a number in a model, such as a reproduction number R, to depend on who and where people are. It assumes you can load a table in Julia, and nothing about formulas.
+This page is for anyone who needs a number in a model, such as a reproduction number R, to depend on who and where people are. It assumes you can load a table in Julia, and nothing about formulas. The code on this page uses these packages:
+
+```julia
+using Pkg
+Pkg.add(url = "https://github.com/EpiAware/ComposableFormulas.jl")
+Pkg.add(["StatsModels", "DataFramesMeta", "AlgebraOfGraphics", "CairoMakie"])
+```
 
 ## A table and a formula
 
@@ -26,6 +32,8 @@ bars(df) = draw(
 );
 ```
 
+`people` has 12 rows, and `bars` will plot a number for each of them.
+
 ## Fixed effects
 
 The function on the left side is the _link_, the scale on which the effects add up. With `log(R)` that is the log scale, so each effect multiplies R. A column that is not numbers, such as age, puts the rows into groups. The first group is the one the others are compared with, and its value is the intercept.
@@ -46,7 +54,7 @@ fixed = [log(1.5), log(0.8), log(0.5)]
 bars(@transform(people, :R = R((; fixed))))
 ```
 
-![](pqnvhpe.png){width=800px height=300px}
+![](qjjobxg.png){width=800px height=300px}
 
 Every place has the same three bars, as the formula does not mention place.
 
@@ -69,7 +77,7 @@ draw(
 )
 ```
 
-![](tkpfqqq.png){width=800px height=350px}
+![](tcvocvh.png){width=800px height=350px}
 
 With `σ` at 0 places are the same, and they move apart as it grows.
 
@@ -83,7 +91,7 @@ R_pair = [1.5, 1.2, 0.7, 1.5, 0.6, 0.5, 1.0, 1.2, 0.4, 0.8, 0.8, 0.8]
 bars(@transform(people, :R = interaction((; fixed = log.(R_pair)))))
 ```
 
-![](qtrgfew.png){width=800px height=300px}
+![](abymwwf.png){width=800px height=300px}
 
 Each bar is free, which needs enough data for every pair. `(1 | age & place)` instead makes the pairs similar to each other, with the parameters `age_place = (σ, z)`.
 
@@ -109,7 +117,7 @@ draw(
 )
 ```
 
-![](dejtqda.png){width=600px height=450px}
+![](jhiioue.png){width=600px height=450px}
 
 R falls everywhere, and fastest in the West, where it starts highest. The intercepts and the slopes are independent, unlike `(1 + week | place)` in lme4.
 
@@ -137,7 +145,7 @@ draw(
 )
 ```
 
-![](fkynaua.png){width=600px height=450px}
+![](awkqmer.png){width=600px height=450px}
 
 Cases double when the population does, and the effects of age are on the rate for each person.
 
@@ -176,6 +184,6 @@ draw(
 )
 ```
 
-![](hskvcjd.png){width=600px height=450px}
+![](ufnyiig.png){width=600px height=450px}
 
 Every age and place has a delay, including those of nobody in the line list.
