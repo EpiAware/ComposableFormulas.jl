@@ -3,19 +3,13 @@
 # This page is for anyone with data that depend on age, place or other groups, who wants to estimate the effects.
 # It assumes you have read [Effects of groups](@ref groups).
 # The example estimates the risk of death by age and place, from counts of cases and deaths.
-# The code on this page uses these packages:
 #
 # ```julia
 # using Pkg
-# Pkg.add([
-#     PackageSpec(url = "https://github.com/EpiAware/ComposableFormulas.jl"),
-#     PackageSpec(url = "https://github.com/EpiAware/DistributionsInference.jl", rev = "18ba246b3da2202d4c08a44c20949eb6c58a4413"),
-# ])
-# Pkg.add([
-#     "StatsModels", "Distributions", "DataFramesMeta", "AlgebraOfGraphics",
-#     "CairoMakie", "StableRNGs", "Wren", "ForwardDiff"
-# ])
+# Pkg.add("ComposableFormulas")
 # ```
+#
+# The code on this page also uses StatsModels, Distributions, DataFramesMeta, AlgebraOfGraphics, CairoMakie, StableRNGs, InferenceAdapters, Wren and ForwardDiff.
 #
 # ## The data
 #
@@ -41,25 +35,28 @@ deaths = rand.(StableRNG(1), Binomial.(300, risk(truth)));
 #
 # ## The priors
 #
-# Every parameter has a prior, which `priors` shows.
+# Every parameter has a prior, which `priors` lists.
+# It is from [InferenceAdapters](https://distributionsinference.epiaware.org/dev/), which also makes the fit.
 
-using ComposableFormulas: priors
+using InferenceAdapters: priors
 
-priors(risk).intercept
+priors(risk)
 
 # These are on the scale of the link.
 # On the logit scale `Normal(0, 1)` puts the risk for a child near a half, and we expect it to be far smaller.
-# `priors` in `predictor` replaces a prior by its name, and leaves the others as they are.
-# `coef` is the prior of every coefficient other than the intercept.
+# `@uncertain` gives a copy with other priors, and `coef` is every coefficient other than the intercept.
 
-risk = predictor(
-    @formula(logit(p) ~ 1 + age + (1 | place)), people;
-    priors = (; intercept = Normal(-3, 1), coef = Normal(0, 2))
-)
-priors(risk).place.σ
+using InferenceAdapters: @uncertain
 
-# `σ` still has the default, half of a normal distribution, as we did not replace it.
-# A number in place of a distribution holds a parameter fixed, as in `place = (; σ = 0.5)`.
+risk = @uncertain risk begin
+    intercept ~ Normal(-3, 1)
+    coef ~ Normal(0, 2)
+end
+priors(risk)
+
+# Each name in the list can go in the block, and the more specific one wins, whatever the order.
+# `~` gives a prior, and `=` a known number, which the fit then leaves alone.
+# For instance `age["Old"] ~ Normal(2, 1)` is a prior for one age, `age = 0` leaves out the effect of age, and `place.σ = 0.5` says how much places differ.
 #
 # ## The fit
 #
@@ -99,9 +96,6 @@ chain = Wren.nuts(
 # `centred = (; place = >=(50))` centres each place with 50 or more rows in the table, and `centred = (; place = ["north"])` those that are named.
 # With 3 places of 100 records and 17 of a single one, it was at least 3 times as fast as either of the others.
 # If most places have more than that, `centred = :place` was the fastest.
-#
-# A number in place of a prior holds a parameter fixed, and pairs name single coefficients.
-# `priors = (; coef = ["age: Adult" => 0, "age: Old" => Normal(0, 0.5)])` holds the first at 0, gives the second its own prior, and leaves the others with the default.
 #
 # With covariates that are correlated or far from 0, such as two temperatures, `qr = true` makes the fit faster.
 # The model and the priors are the same, and `to_parameters` gives the usual coefficients.
@@ -161,8 +155,8 @@ draw(
 #
 # When more data come in, the result can be the prior of the next fit.
 # With Bijectors loaded, `law = to_parameter_distribution(risk, chain)` is one distribution over all the parameters.
-# `to_wren(with_priors(risk, law), more_deaths; loglik)` then starts from it.
-# Both functions are from InferenceAdapters.
+# `to_wren(uncertain(risk, law), more_deaths; loglik)` then starts from it.
+# Both functions are from InferenceAdapters, and `uncertain` is the one behind `@uncertain`.
 #
 # - The distribution is a normal approximation.
 #   With groups, use `centred = :place` in both fits.

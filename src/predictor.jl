@@ -75,7 +75,6 @@ function _predictor(
     data = single ? _columns(formula, [table]) : _columns(formula, table; by)
     arrangement = single ? AsNumber() : _arrangement(by, data)
     ps = _parameters_of(terms)
-    _check_priors(priors, ps)
     return Predictor(
         map(t -> at_rows(t, data), terms), _offsets(formula, data), inverse,
         map(_shape, ps), _hold(terms, ps, priors),
@@ -83,6 +82,20 @@ function _predictor(
         Info(
             formula, length(first(data)), terms, ps, priors, by, centred,
             separate, qr
+        )
+    )
+end
+
+# The same predictor with other priors. The numbers of its rows stay.
+function _with_priors(E::Predictor, priors)
+    (; formula, rows, terms, parameters, by, centred, separate, qr) = E.info
+    _check_ranges(parameters, priors)
+    qr && (terms = _rotate(terms, priors))
+    return Predictor(
+        E.parts, E.offset, E.inverse, E.parameters,
+        _hold(terms, parameters, priors), E.arrangement,
+        Info(
+            formula, rows, terms, parameters, priors, by, centred, separate, qr
         )
     )
 end

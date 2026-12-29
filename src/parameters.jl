@@ -82,6 +82,11 @@ _given(::Nothing, k) = nothing
 _given(given::NamedTuple, k) = get(given, k, nothing)
 _number(x::Real) = Held([x])
 _number(x::AbstractArray{<:Real}) = collect(float(x))
+function _number(x::AbstractArray)
+    any(g -> g isa Real, x) || return nothing
+    numbers = Union{Float64, Nothing}[g isa Real ? g : nothing for g in x]
+    return PartlyHeld(vec(numbers), nothing)
+end
 _number(x) = nothing
 
 # The parameters from one vector that holds those that are estimated, in the

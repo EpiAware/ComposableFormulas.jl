@@ -11,7 +11,7 @@ The size and range of one parameter of a term.
 `Parameter()` is one number, `Parameter(5)` a vector of 5 and
 `Parameter(2, 5)` a matrix.
 Everything else follows from this: the checks, the names of the parameters in
-a fit, and its default prior, which [`priors`](@ref) describes.
+a fit, and its default prior, for which [`predictor`](@ref) has the usual ones.
 Give `prior` where the range alone does not lead to a good one.
 
 The fields are internal: `size`, `lower`, `upper` and `prior`.
@@ -72,9 +72,9 @@ What it returns can have any type, and needs methods of three more functions:
 - [`at_rows`](@ref): its numbers for the rows of a table.
 - [`row_effects`](@ref): its effect in each row.
 
-[`labels`](@ref) is optional.
-Priors, parameters held fixed, printing and fitting then work with nothing
-more.
+A term with arrays also needs [`model_priors`](@ref), and [`labels`](@ref) is
+optional.
+Priors, known numbers, printing and fitting then work with nothing more.
 
 # Arguments
 - `model`: the object called in the formula.

@@ -1,8 +1,9 @@
 @testsnippet Fitting begin
-    using ComposableFormulas: predictor, priors
+    using ComposableFormulas: predictor
     using Distributions, InferenceAdapters, StatsModels
-    using InferenceAdapters: from_inference, logdensity,
-        reconstruct_rows, to_logdensity, to_parameters, to_turing, to_wren
+    using InferenceAdapters: @uncertain, Level, from_inference, logdensity,
+        named_rows, priors, reconstruct_rows, to_logdensity, to_parameters,
+        to_turing, to_wren, uncertain
 
     people = [
         (; age, place) for place in 1:8 for age in (:child, :adult, :old)
@@ -13,6 +14,18 @@
         place = (σ = 0.4, z = [-1.2, 0.3, 1.1, -0.2, 0.8, -0.9, 0.1, 0.4]),
     )
     coefs = [truth.intercept; truth.coef]
+    # The prior or number that each parameter has.
+    settings(E) = Dict(row.name => row.prior for row in named_rows(E))
+    # One for each coefficient, with the intercept first.
+    function of_each_coef(E)
+        found = settings(E)
+        slopes = found[:coef]
+        n = length(coefnames(E).coef)
+        return [
+            found[:intercept];
+            slopes isa AbstractArray ? slopes : fill(slopes, n)
+        ]
+    end
     # Deaths among 500 cases in each row. A sampler can try a risk that rounds
     # to 1, which `Binomial` would refuse.
     died(p) = Binomial(500, p; check_args = false)
@@ -20,28 +33,131 @@
 end
 
 @testitem "every parameter has a prior" setup = [Fitting] begin
-    half = truncated(Normal(0, 0.5); lower = 0)
     p = predictor(formula, people)
-    @test priors(p) == (
-        intercept = Normal(0, 1), coef = fill(Normal(0, 1), 2),
-        place = (σ = half, z = fill(Normal(0, 1), 8)),
+    shown(E) = sprint(show, MIME("text/plain"), priors(E))
+    @test shown(p) == """
+        intercept ~ Normal(0.0, 1.0)    # default
+        age[:adult] ~ Normal(0.0, 1.0)    # default
+        age[:old] ~ Normal(0.0, 1.0)    # default
+        place.σ ~ truncated(Normal(0.0, 0.5), 0.0, nothing)    # default"""
+    p = @uncertain p begin
+        coef ~ Normal(0, 2)
+        intercept ~ Normal(-3, 1)
+        age[:old] ~ Normal(0, 0.5)
+        place.σ ~ Exponential(0.2)
+    end
+    @test shown(p) == """
+        intercept ~ Normal(-3.0, 1.0)
+        age[:adult] ~ Normal(0.0, 2.0)
+        age[:old] ~ Normal(0.0, 0.5)
+        place.σ ~ Exponential(0.2)"""
+    # They do not show unless asked for, and other rows keep them.
+    @test sprint(show, p) == sprint(show, predictor(formula, people))
+    few = predictor(p, people[1:2])
+    @test shown(few) == shown(p)
+    # A default that is chosen is no longer marked.
+    chosen = uncertain(predictor(formula, people), :intercept => Normal(0, 1))
+    @test startswith(shown(chosen), "intercept ~ Normal(0.0, 1.0)\n")
+end
+
+@testitem "coefficients have the names of the formula" setup = [Fitting] begin
+    using Dates: Date
+    using InferenceAdapters: value_paths
+
+    table = [
+        (; age, sex, on = Date(2026, 12, day), x = sin(day), year)
+            for day in 1:3 for year in (2020, 2021) for sex in ("f", "m")
+            for age in ("child", "adult", "old")
+    ]
+    names(E) = [e.path[1] for e in getfield(priors(E), :entries)]
+    # A date prints with its module unless that is loaded.
+    reads(E) = [replace(string(name), "Dates." => "") for name in names(E)]
+    E = predictor(
+        @formula(
+            y ~ 1 + age * sex + x + log(1 + year) + x^2 + (x > 0) + on + x & age
+        ), table
     )
-    given = [Normal(0, 2), Normal(0, 3)]
-    p = predictor(
-        formula, people;
-        priors = (
-            intercept = Normal(-3, 1), coef = given,
-            place = (; σ = Exponential(0.2)),
+    @test reads(E) == [
+        "intercept", "age[\"adult\"]", "age[\"old\"]", "sex[\"m\"]", "x",
+        "log(1 + year)", "x ^ 2", "x > 0", "on[Date(\"2026-12-02\")]",
+        "on[Date(\"2026-12-03\")]", "age[\"adult\"] & sex[\"m\"]",
+        "age[\"old\"] & sex[\"m\"]", "x & age[\"adult\"]",
+        "x & age[\"old\"]",
+    ]
+    # Each sets the coefficient that `coefnames` has in the same place.
+    others = 1:length(coefnames(E).coef)
+    old, when = "old", Date(2026, 12, 3)
+    for (changed, where) in (
+            @uncertain(
+                E, begin
+                    age[old] = 9
+                end
+            ) => ["age: old"],
+            @uncertain(
+                E, begin
+                    age = 9
+                end
+            ) => ["age: adult", "age: old"],
+            @uncertain(
+                E, begin
+                    on[when] = 9
+                end
+            ) => ["on: 2026-12-03"],
+            @uncertain(
+                E, begin
+                    x = 9
+                end
+            ) => ["x"],
+            @uncertain(
+                E, begin
+                    x^2 = 9
+                end
+            ) => ["x ^ 2"],
+            @uncertain(
+                E, begin
+                    x > 0 = 9
+                end
+            ) => ["x > 0"],
+            @uncertain(
+                E, begin
+                    log(1 + year) = 9
+                end
+            ) => ["log(1 + year)"],
+            @uncertain(
+                E, begin
+                    sex & age["old"] = 9
+                end
+            ) =>
+                ["age: old & sex: m"],
+            @uncertain(
+                E, begin
+                    age & x = 9
+                end
+            ) =>
+                ["x & age: adult", "x & age: old"],
+            @uncertain(
+                E, begin
+                    coef = 9
+                end
+            ) => coefnames(E).coef,
         )
-    )
-    @test priors(p).intercept == Normal(-3, 1)
-    @test priors(p).coef == given
-    @test priors(p).place == (σ = Exponential(0.2), z = fill(Normal(0, 1), 8))
-    # The same effects for other rows keep their priors.
-    @test priors(predictor(p, people[1:2])) == priors(p)
-    p = predictor(formula, people; priors = (; coef = Normal(0, 2)))
-    @test priors(p).intercept == Normal(0, 1)
-    @test priors(p).coef == fill(Normal(0, 2), 2)
+        held = [i for i in others if of_each_coef(changed)[i + 1] == 9]
+        @test coefnames(E).coef[held] == where
+    end
+    # Every coefficient of a formula, in the order of `coefnames`.
+    text(x) = string(x)
+    text(x::InferenceAdapters.Level) = "$(x.name): $(x.level)"
+    text(x::InferenceAdapters.Cell) = join(map(text, x.parts), " & ")
+    for f in (
+            @formula(y ~ 0 + age + sex), @formula(y ~ 1 + age & sex),
+            @formula(y ~ 1 + age * sex * x), @formula(y ~ 0 + sex & on & age),
+            @formula(y ~ 1 + age & log(1 + year) & sex),
+        )
+        E = predictor(f, table)
+        row = last(filter(row -> row.name === :coef, named_rows(E)))
+        @test [text(only(path)) for path in value_paths(E, row)] ==
+            coefnames(E).coef
+    end
 end
 
 @testitem "the log density is the priors and the likelihood" setup =
@@ -62,16 +178,17 @@ end
 
 @testitem "a number holds a parameter fixed" setup = [Fitting] begin
     (; intercept, coef, place) = truth
-    x = (; coefs, place.σ, place.z)
+    (; σ, z) = place
+    slopes = [Level(:age, :adult) => coef[1], Level(:age, :old) => coef[2]]
     for (given, free) in (
-            (; place = (; σ = place.σ)) => vcat(x.coefs, x.z),
-            (; place = (; z = place.z)) => vcat(x.coefs, x.σ),
-            (; intercept) => vcat(coef, x.σ, x.z),
-            (; coef) => vcat(intercept, x.σ, x.z),
-            (; intercept, coef) => vcat(x.σ, x.z),
-            (intercept = -3, coef = [1, 2.5], place = (; σ = place.σ)) => x.z,
+            [(:place, :σ) => σ] => [coefs; z],
+            [:intercept => intercept] => [coef; σ; z],
+            slopes => [intercept; σ; z],
+            [slopes[2]] => [intercept; coef[1]; σ; z],
+            [:intercept => intercept; slopes] => [σ; z],
+            [:intercept => -3; slopes; (:place, :σ) => σ] => z,
         )
-        p = predictor(formula, people; priors = given)
+        p = uncertain(predictor(formula, people), given...)
         @test (@inferred reconstruct_rows(p, free)) == p(truth)
         estimated = InferenceAdapters.estimated_rows(p)
         @test sum(row -> length(row.value), estimated) == length(free)
@@ -115,33 +232,36 @@ end
 end
 
 @testitem "errors about priors say what to write" setup = [Fitting] begin
-    given(; kwargs...) =
-        priors(predictor(formula, people; priors = NamedTuple(kwargs)))
-    @test_throws "a prior for `plaec`" given(; plaec = (; σ = Exponential()))
-    @test_throws "a named tuple, as in `place = " given(; place = Normal())
-    @test_throws "a prior for `place.s`" given(; place = (; s = Exponential()))
-    @test_throws "cannot go below 0" given(; place = (; σ = Normal()))
-    @test_throws "cannot go below 0" given(; place = (; σ = -1.0))
-    @test_throws "needs 2" given(; coef = [Normal()])
-    @test_throws "needs 2" given(; coef = MvNormal([1.0;;]))
-    @test_throws "an array of 2 numbers" given(; coef = 1.0)
-    @test_throws "a number to hold it" given(; intercept = [Normal()])
-    @test_throws "is a named tuple" predictor(
-        formula, people; priors = Normal()
+    E = predictor(formula, people)
+    given(line...) = uncertain(E, line...)
+    @test_throws "no `plaec.σ`" given((:plaec, :σ) => Exponential())
+    @test_throws "`place` is a term with parameters" given(:place => Normal())
+    @test_throws "no `place.s`" given((:place, :s) => Exponential())
+    @test_throws "cannot go below 0" given(:place => (; σ = Normal()))
+    @test_throws "`place.σ` cannot be -1.0" given((:place, :σ) => -1.0)
+    @test_throws "part of the model" given((:place, :z) => Normal())
+    @test InferenceAdapters.path_hint(E, (:place, :z)) ==
+        "Set `place.σ` instead. "
+    @test_throws "a distribution of a number" given(:coef => "0")
+    @test_throws "`age[:child]`. The other values of `age` are" given(
+        Level(:age, :child) => Normal()
     )
-    # Without Distributions, the error names it.
-    script = """
-    using ComposableFormulas: ComposableFormulas, predictor
-    using StatsModels
-    R = predictor(@formula(log(R) ~ 1), [(; place = 1)])
-    try
-        ComposableFormulas.priors(R)
-    catch e
-        occursin("using Distributions", sprint(showerror, e)) || exit(1)
-    end
-    """
-    flags = `--startup-file=no --project=$(Base.active_project())`
-    @test success(pipeline(`$(Base.julia_cmd()) $flags -e $script`; stderr))
+    @test_throws "`age` has `child`, `adult`, `old`" given(
+        Level(:age, :teen) => Normal()
+    )
+    week = predictor(@formula(y ~ 1 + week), [(; week) for week in 1:3])
+    @test_throws "`week` is a number, with one coefficient" uncertain(
+        week, (:week, 3) => Normal()
+    )
+    region(place) = place > 4 ? :up : :down
+    inner = predictor(
+        formula, [(; row..., region = region(row.place)) for row in people];
+        separate = (; place = (; σ = @formula(log(σ) ~ 1 + region)))
+    )
+    @test_throws "The other values of `region`" uncertain(
+        inner, (:place, :σ, Level(:region, :down)) => Normal()
+    )
+    @test_throws "no `place.σ`" uncertain(inner, (:place, :σ) => Exponential())
 end
 
 @testitem "a centred group is the same model" setup = [Fitting] begin
@@ -163,20 +283,9 @@ end
         logdensity(density(plain), [coefs; σ; z]) - 9 * log(σ)
     @test logdensity(density(E), [coefs; -σ; a .+ σ .* z]) == -Inf
 
-    @test priors(E).place.level === nothing
-    held = predictor(
-        formula, people; levels, centred = :place,
-        priors = (; place = (; level = a .+ σ .* z))
-    )
-    # Levels held fixed still say something about `σ` and the intercept.
-    @test logdensity(density(held), [coefs; σ]) ≈
-        logdensity(density(E), [coefs; σ; a .+ σ .* z])
-    @test_throws "has the prior `Normal(intercept, σ)`" priors(
-        predictor(
-            formula, people; centred = :place,
-            priors = (; place = (; level = Normal()))
-        )
-    )
+    # The levels have the prior `Normal(intercept, σ)`, and are not a choice.
+    @test settings(E)[Symbol("place.level")] === nothing
+    @test_throws "part of the model" uncertain(E, (:place, :level) => Normal())
 
     fit(E) = Wren.nuts(
         StableRNG(2), to_wren(E, deaths; loglik = score), 2000, 1;
@@ -266,17 +375,19 @@ end
     ) ≈ density(E, [coefs; σ; level[1:4]; z[5:9]]) rtol = 1.0e-10
     # The result is only the prior of a formula with the same places centred.
     law = to_parameter_distribution(E, chain)
-    @test with_priors(E, law) isa Any
-    @test_throws "values are for 1, 2, 3, 4, and" with_priors(
+    @test uncertain(E, law) isa Any
+    @test_throws "values are for 1, 2, 3, 4, and" uncertain(
         make(; centred = (; place = [1, 2, 3])), law
     )
-    @test_throws "values are for" with_priors(
+    @test_throws "values are for" uncertain(
         make(; centred = (; place = [6, 7, 8, 9])), law
     )
-    @test_throws "place.level" with_priors(plain, law)
+    @test_throws "place.level" uncertain(plain, law)
 
     # With `σ` fixed, and one draw for each column.
-    held = make(; centred = (; place = [2, 9]), priors = (; place = (; σ)))
+    held = uncertain(
+        make(; centred = (; place = [2, 9])); place = (; σ)
+    )
     draws = [coefs; level[[2, 9]]; z[[1; 3:8]];;]
     @test to_parameters(held, draws)[name][1] ≈ level
 
@@ -311,8 +422,9 @@ end
     formula = @formula(
         y ~ 1 + inside + age + outside + inside & outside + (1 | place)
     )
-    prior = (intercept = Normal(0, 2), coef = Normal(0, 2))
-    make(; keywords...) = predictor(formula, table; priors = prior, keywords...)
+    prior = (:intercept => Normal(0, 2), :coef => Normal(0, 2))
+    make(; keywords...) =
+        uncertain(predictor(formula, table; keywords...), prior...)
     score(m, y) = sum(logpdf.(Normal.(m, 1), y))
     truth = (
         intercept = 1.0, coef = [0.3, 0.5, -0.2, 0.0],
@@ -354,7 +466,8 @@ end
         @test all(c -> isapprox(std(c), 1; atol = 0.02), columns)
         # Calls, names and priors are those of the plain form.
         @test coefnames(E) == coefnames(plain)
-        @test priors(E) == priors(plain)
+        @test sprint(show, MIME("text/plain"), priors(E)) ==
+            sprint(show, MIME("text/plain"), priors(plain))
     end
 
     E = make(; qr = true)
@@ -385,7 +498,8 @@ end
         adtype = Wren.AutoForwardDiff(), progress = false
     )
     small = @formula(y ~ 1 + inside + age + outside + (1 | place))
-    build(; keywords...) = predictor(small, table; priors = prior, keywords...)
+    build(; keywords...) =
+        uncertain(predictor(small, table; keywords...), prior...)
     reference = to_parameters(build(), fit(build())).coef
     for E in (build(; qr = true), build(; qr = true, centred = :place))
         found = to_parameters(E, fit(E)).coef
@@ -397,14 +511,6 @@ end
         to_turing(E, y; loglik = score), (; d = θ)
     ) ≈ logdensity(problem(E), x)
     @test_throws "`qr`, whose numbers" to_parameter_distribution(E, fit(E))
-
-    # A joint prior is as right as one for each coefficient.
-    joint = make(;
-        qr = true, priors = (;
-            intercept = Normal(0, 2), coef = MvNormal(zeros(4), 4 * I(4)),
-        )
-    )
-    @test logdensity(problem(joint), x) ≈ logdensity(problem(E), x)
 end
 
 @testitem "errors for uncorrelated covariates" setup = [Fitting] begin
@@ -422,23 +528,29 @@ end
     @test_throws "`d` follows from" make(@formula(y ~ 1 + a + d))
     @test_throws "`b` follows from" predictor(f, table[[1, 3]]; qr = true)
     @test_throws "`true` or `false`" predictor(f, table; qr = :yes)
-    @test_throws "Leave out `qr`" make(f; priors = (; coef = [2.0, 3.0]))
+    @test_throws "formula has 0" uncertain(make(f); coef = 1)
     # Without an intercept a column can be constant.
     @test make(@formula(y ~ 0 + a + d))((; coef = [1.0, 2.0])) ==
         [t.a + 2.0 for t in table]
 
     low = truncated(Normal(); lower = 0)
-    for (priors, message) in (
-            (; coef = [low, Normal()]) => "the one for `a` has some",
-            (; intercept = low) => "the one for `intercept` has some",
-            (; coef = MvLogNormal(zeros(2), 1.0 * I(2))) => "the one has some",
+    for (name, message) in (
+            :a => "the one for `a` has some", :coef => "the one for `a` has",
+            :intercept => "the one for `intercept` has some",
         )
-        E = make(f; priors)
+        E = uncertain(make(f), name => low)
         @test_throws message to_logdensity(E, zeros(12); loglik = score)
     end
+    # Other priors use the averages of the first table, also for new rows.
+    held = uncertain(make(f), :intercept => 1)
+    few = predictor(make(f), table[1:2])
+    x = [0.1, 0.2]
+    @test reconstruct_rows(uncertain(few; intercept = 1), x) ≈
+        reconstruct_rows(held, x)[1:2]
 end
 
 @testitem "single coefficients can be held" setup = [Fitting] begin
+    using ForwardDiff: ForwardDiff
     using InferenceAdapters: estimated_rows, reconstruct_rows
     using LinearAlgebra: I, logabsdet
     using StableRNGs: StableRNG
@@ -458,31 +570,25 @@ end
     names = ["a", "day: tue", "day: sun", "b", "c"]
     normal = Normal(0, 1)
     given = (
-        (; coef = ["day: sun" => 0]) =>
+        [Level(:day, :sun) => 0] =>
             [normal, normal, normal, 0, normal, normal],
-        (; coef = "b" => 2) => [normal, normal, normal, normal, 2, normal],
-        (; coef = ["c" => Normal(0, 0.5), "a" => 0.3]) =>
+        [:b => 2] => [normal, normal, normal, normal, 2, normal],
+        [:c => Normal(0, 0.5), :a => 0.3] =>
             [normal, 0.3, normal, normal, normal, Normal(0, 0.5)],
-        (intercept = 1, coef = ["b" => nothing]) =>
+        [:intercept => 1] =>
             [1, normal, normal, normal, normal, normal],
-        (intercept = 1, coef = ["b" => 2]) =>
+        [:intercept => 1, :b => 2] =>
             [1, normal, normal, normal, 2, normal],
     )
     for (own, all_priors) in given, qr in (false, true),
             centred in (nothing, :place, (; place = [1, 3]))
 
-        E = predictor(f, table; priors = own, qr, centred)
+        E = uncertain(predictor(f, table; qr, centred), own...)
         @test coefnames(E).coef == names
-        @test [priors(E).intercept; priors(E).coef] == all_priors
-        # The same as one prior for each, in order.
-        in_order = predictor(
-            f, table; qr, centred,
-            priors = (intercept = all_priors[1], coef = all_priors[2:6])
-        )
+        @test of_each_coef(E) == all_priors
         n = count(!isa(p, Real) for p in all_priors) + 6
         x = [0.1 .* randn(rng, n - 6); 0.7; 0.1 .* randn(rng, 5)]
         density(E) = logdensity(to_logdensity(E, y; loglik = score), x)
-        @test density(E) == density(in_order)
 
         # The log density by hand, at the parameters that `x` gives.
         read(x) = map(only, to_parameters(E, reshape(x, :, 1)))
@@ -516,9 +622,9 @@ end
     end
 
     # A fit, and another table.
-    E = predictor(f, table; priors = (; coef = ["day: sun" => 0.25]))
+    E = uncertain(predictor(f, table), Level(:day, :sun) => 0.25)
     @test first(estimated_rows(E)).name == :intercept
-    @test estimated_rows(E)[2].name == :coef_estimated
+    @test length(estimated_rows(E)[2].value) == 4
     chain = Wren.nuts(
         StableRNG(3), to_wren(E, y; loglik = score), 200, 1;
         adtype = Wren.AutoForwardDiff(), progress = false
@@ -528,26 +634,18 @@ end
     rows = from_inference(predictor(E, table[1:2]), chain; each = true)
     @test length(rows) == length(found.coef)
     # Every one held is `coef` held as a whole.
-    every = predictor(f, table; priors = (; coef = names .=> 1:5))
-    @test priors(every).coef == 1:5
+    every = uncertain(predictor(f, table); coef = 2)
+    @test settings(every)[:coef] == fill(2, 5)
     @test [row.name for row in estimated_rows(every)] ==
         [:intercept, Symbol("place.σ"), Symbol("place.z")]
 
-    build(coef; keywords...) =
-        predictor(f, table; priors = (; coef), keywords...)
-    @test_throws "`day: sat`, and the formula has `a`" build(
-        ["day: sat" => 0]
-    )
-    @test_throws "`a` has two priors" build(["a" => 0, "a" => normal])
-    @test_throws "all given by name" build(["a" => 0, normal])
-    @test_throws "has to be a distribution" priors(build(["a" => "0"]))
-    @test_throws "has size 2" priors(build([0, normal]))
-    @test_throws "formula has 1 to estimate" build(
-        ["a" => 0, "b" => 0]; qr = true
+    @test_throws "formula has 1 to estimate" uncertain(
+        predictor(f, table; qr = true); a = 0, b = 0
     )
     limited = truncated(Normal(); lower = 0)
     @test_throws "the one for `b` has some" to_logdensity(
-        build(["a" => 0, "b" => limited]; qr = true), y; loglik = score
+        uncertain(predictor(f, table; qr = true), :b => limited; a = 0), y;
+        loglik = score
     )
 end
 
@@ -580,14 +678,14 @@ end
     @test model_priors(E) == Symbol[]
     @test best(E, y, normal) ≈ X \ y
     # The priors have no part in it, whichever way the fit works.
-    strong = (intercept = Normal(3, 0.1), coef = Normal(3, 0.1))
-    @test best(predictor(f, table; priors = strong), y, normal) ≈ X \ y
+    strong = (:intercept => Normal(3, 0.1), :coef => Normal(3, 0.1))
+    @test best(uncertain(predictor(f, table), strong...), y, normal) ≈ X \ y
     @test best(predictor(f, table; qr = true), y, normal) ≈ X \ y
-    held = predictor(f, table; priors = (; coef = ["a" => 0.4]))
+    held = uncertain(predictor(f, table); a = 0.4)
     @test best(held, y, normal)[[1, 3, 4]] ≈
         X[:, [1, 3, 4]] \ (y .- 0.4 .* X[:, 2])
-    limited = (; coef = truncated(Normal(); lower = 0))
-    @test best(predictor(f, table; priors = limited), y, normal) ≈ X \ y
+    limited = :coef => truncated(Normal(); lower = 0)
+    @test best(uncertain(predictor(f, table), limited), y, normal) ≈ X \ y
 
     # With a rate for each age, the best one is the average count.
     counts = rand.(rng, Poisson.([t.age == :x ? 3 : 8 for t in table]))
@@ -605,8 +703,9 @@ end
 
     y = zeros(9)
     normal(m, y) = sum(logpdf.(Normal.(m, 1), y))
-    function needs(formula, names; keywords...)
+    function needs(formula, names, known...; keywords...)
         E = predictor(formula, table; levels, keywords...)
+        isempty(known) || (E = uncertain(E, known...))
         @test model_priors(E) == Symbol.(names)
         isempty(names) && return
         @test_throws ["part of the model", last(names)] to_logdensity(
@@ -623,9 +722,7 @@ end
         f, ["place.level_rotated", "place.z"];
         qr = true, centred = (; place = [:n])
     )
-    # The effects of the places can be held, and then `σ` has a best value.
-    needs(f, []; priors = (; place = (; z = [0.1, 0.2, 0.3, 0.4])))
-    needs(f, ["place.z"]; priors = (; place = (; σ = 0.3)))
+    needs(f, ["place.z"], (:place, :σ) => 0.3)
     needs(
         @formula(mu ~ (day | place) + (1 | region)), ["day_place.z", "region.z"]
     )
@@ -678,11 +775,9 @@ end
 
     table = [(; a = i, b = i^2, place) for i in 1.0:6.0 for place in 1:2]
     f = @formula(mu ~ 1 + a + b + (1 | place))
-    laws(; keywords...) = [
-        r.name => r.prior
-            for r in parameter_rows(predictor(f, table; keywords...))
-    ]
-    given(coef) = last(laws(; priors = (; coef))[2])
+    laws(E) = [r.name => r.prior for r in parameter_rows(E)]
+    laws(; keywords...) = laws(predictor(f, table; keywords...))
+    given(lines...) = last(laws(uncertain(predictor(f, table), lines...))[2])
     half = truncated(Normal(0, 0.5); lower = 0)
     t = TDist(3)
     @test laws() == [
@@ -690,18 +785,18 @@ end
         Symbol("place.σ") => half,
         Symbol("place.z") => Normal(0, 1),
     ]
-    @test given(t) === t
-    # The same if every one is left to the default, or all but those held.
-    @test given(["a" => nothing]) === Normal(0, 1)
-    @test given(["a" => 0.5]) === Normal(0, 1)
-    @test given([0.5, nothing]) === Normal(0, 1)
-    # Priors given one by one are not compared.
-    @test given([t, t]) == [t, t]
-    @test given(["a" => t]) == [t, Normal(0, 1)]
+    @test given(:coef => t) === t
+    @test given(:a => t, :b => t) === t
+    # The same for those that are left when some are held.
+    @test given(:a => 0.5) === Normal(0, 1)
+    @test given(:coef => t, :a => 0.5) === t
+    @test given(:a => t) == [t, Normal(0, 1)]
     # The log density with a prior of another type for each, by hand.
     low = truncated(Normal(); lower = 0)
-    own = (intercept = t, coef = ["a" => Laplace(0, 2), "b" => low])
-    E = predictor(@formula(mu ~ 1 + a + b), table; priors = own)
+    E = uncertain(
+        predictor(@formula(mu ~ 1 + a + b), table),
+        :intercept => t, :a => Laplace(0, 2), :b => low
+    )
     flat(m, y) = 0.0
     for (b, inside) in ((0.3, true), (-0.3, false))
         x = [0.1, -0.2, b]
@@ -717,13 +812,51 @@ end
     y = zeros(12)
     normal(m, y) = sum(logpdf.(Normal.(m, 1), y))
     x = [0.1, -0.2, 0.3, 0.4, 0.5, -0.6]
+    density(E) = logdensity(to_logdensity(E, y; loglik = normal), x)
     for qr in (false, true), prior in (Normal(0, 2), t)
-        one, several = map((prior, fill(prior, 2))) do coef
-            E = predictor(f, table; priors = (; coef), qr)
-            logdensity(to_logdensity(E, y; loglik = normal), x)
-        end
-        @test one ≈ several
+        E = predictor(f, table; qr)
+        near = uncertain(E, :a => prior, :b => 1.0 * prior)
+        @test density(uncertain(E, :coef => prior)) ≈ density(near)
     end
+end
+
+@testitem "several coefficients can share a prior" setup = [Fitting] begin
+    table = [
+        (; age, week, x = sin(week), place) for week in 1:4 for place in 1:3
+            for age in (:child, :adult)
+    ]
+    f = @formula(mu ~ 1 + age + week + x + (1 | place))
+    E = predictor(f, table)
+    y = zeros(length(table))
+    normal(m, y) = sum(logpdf.(Normal.(m, 1), y))
+    density(E, x) = logdensity(to_logdensity(E, y; loglik = normal), x)
+    law = MvNormal([0.1, 0.2], [1.0 0.5; 0.5 2.0])
+    x = 0.1 .+ 0.03 .* (1:8)
+    # In place of the two `Normal(0, 1)` that they had.
+    swapped(x, at) = logpdf(law, x[at]) - sum(logpdf.(Normal(), x[at]))
+    slopes = @uncertain E begin
+        (week, x) ~ law
+    end
+    @test density(slopes, x) ≈ density(E, x) + swapped(x, 3:4)
+    other = @uncertain E begin
+        (intercept, x) ~ law
+    end
+    @test density(other, x) ≈ density(E, x) + swapped(x, [1, 4])
+    # With another of the coefficients held, before or after.
+    held = uncertain(E, Level(:age, :adult) => 0.3)
+    after = @uncertain slopes begin
+        age[:adult] = 0.3
+    end
+    before = @uncertain held begin
+        (week, x) ~ law
+    end
+    less = x[1:7]
+    for both in (before, after)
+        @test density(both, less) ≈ density(held, less) + swapped(less, 2:3)
+    end
+    @test_throws "`coef` cannot be part of a joint prior" uncertain(
+        predictor(f, table; qr = true), [:week, :x] => law
+    )
 end
 
 @testitem "a fit can be the prior of the next" setup = [Fitting] begin
@@ -741,17 +874,16 @@ end
     at_once(p, both) = sum(half -> score(p, half), both)
     function in_turn(E, halves)
         law = to_parameter_distribution(E, fit(E, halves[1]))
-        next = with_priors(E, law)
+        next = uncertain(E, law)
         return law, to_parameters(next, fit(next, halves[2]))
     end
     f = @formula(logit(p) ~ 1 + age)
     risk = predictor(f, people)((; truth.intercept, truth.coef))
     halves = [rand.(StableRNG(i), died.(risk)) for i in 1:2]
-    held = (; coef = ["age: adult" => 1])
-    for (priors, name) in ((;) => :coef, held => :coef_estimated)
-        E = predictor(f, people; priors)
+    plain = predictor(f, people)
+    for E in (plain, uncertain(plain, Level(:age, :adult) => 1))
         law, found = in_turn(E, halves)
-        @test parameter_names(law) == [:intercept, name]
+        @test parameter_names(law) == [:intercept, :coef]
         both = to_parameters(E, fit(E, halves, at_once))
         @test all(abs.(mean(found.coef) .- mean(both.coef)) .< 0.01)
         @test std(found.coef) ≈ std(both.coef) rtol = 0.1
@@ -802,7 +934,7 @@ end
         return to_parameter_distribution(E, abs.(randn(StableRNG(1), n, 50)))
     end
     refused(message, from, to) =
-        @test_throws message with_priors(to, law(from))
+        @test_throws message uncertain(to, law(from))
     E = predictor(f, table)
     _, coef, σ, z = parameter_rows(E)
     @test coef.labels == [
@@ -814,7 +946,7 @@ end
     @test σ.labels === nothing
     @test z.labels == ["n", "s"]
     # Other rows are the same parameters.
-    @test with_priors(predictor(E, table[1:2]), law(E)) isa Any
+    @test uncertain(predictor(E, table[1:2]), law(E)) isa Any
     # The other places first.
     refused("values are for n, s, and", E, predictor(f, table[[2; 1; 3:12]]))
     # `age: adult` would have the same name, and another meaning.
@@ -828,7 +960,7 @@ end
     )
     # Those that are left when some are held, and centred in part.
     row(E, i) = parameter_rows(E)[i].labels
-    held = predictor(f, table; priors = (; coef = ["week" => 0]))
+    held = uncertain(predictor(f, table); week = 0)
     @test row(held, 2) == coef.labels[[1, 2, 4, 5]]
     mixed = predictor(f, table; centred = (; place = ["s"]))
     @test row(mixed, 4) == ["s"]
@@ -845,9 +977,9 @@ end
     whole = to_parameters(E, reshape(x, :, 1))
     @test keys(whole) ==
         (:intercept, :coef, Symbol("place.σ"), Symbol("place.level"))
-    # Held through `with_priors`, `σ` keeps its value and is not reported.
-    w = with_priors(E, Symbol("place.σ") => nothing)
-    σ = median(truncated(Normal(0, 0.5); lower = 0))
+    # A `σ` that is held is not reported.
+    σ = 0.7
+    w = uncertain(E; place = (; σ))
     part = to_parameters(w, reshape(x[[1:3; 5:6]], :, 1))
     @test keys(part) == (:intercept, :coef, Symbol("place.level"))
     @test part.coef ≈ whole.coef

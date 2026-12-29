@@ -40,9 +40,34 @@ Other terms can come from any package, as in [Add a term from your own package](
 
 - The left side names the number that the formula gives, not a column of data, and its function is the link.
 - Data and weights go in the likelihood, as in [Fitting a formula](@ref fitting).
-- Priors go in `priors`, by the name of the parameter, as in `priors = (; coef = Normal(0, 0.5))`.
-- The parameters are a named tuple, as in `(intercept = 0.0, coef = [0.2, -0.1])`.
-  `intercept` is one number, and `coef` has every other coefficient.
-- `intercept` is where every covariate is 0, and not at their average as for `class = Intercept`, so its prior is for that.
-- `set_prior("constant(0)", coef = "x")` is `priors = (; coef = ["x" => 0])`.
 - `coefnames` says what each coefficient is.
+
+## Priors
+
+`priors` lists them, and `@uncertain` changes them.
+Both are from [InferenceAdapters](https://distributionsinference.epiaware.org/dev/).
+
+```julia
+using InferenceAdapters: @uncertain, priors
+
+risk = predictor(@formula(logit(p) ~ 1 + age + (1 | place)), people)
+priors(risk)
+risk = @uncertain risk begin
+    intercept ~ Normal(-3, 1)
+    coef ~ Normal(0, 2)
+    age["Old"] ~ Normal(0, 0.5)
+    place.σ ~ Exponential(0.2)
+end
+```
+
+| In brms | Here |
+|:--|:--|
+| `class = "Intercept"` | `intercept`, which is where every covariate is 0 and not at their average |
+| `class = "b"` | `coef` |
+| `class = "b", coef = "ageOld"` | `age["Old"]` |
+| `class = "b", coef = "ageOld:week"` | `age["Old"] & week` |
+| `class = "sd", group = "place"` | `place.σ` |
+| `class = "sd"` | One line for each group |
+| `constant(0)` | `week = 0` |
+
+The parameters are a named tuple with the same names, as in `(intercept = 0.0, coef = [0.2, -0.1])`.

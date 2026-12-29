@@ -427,7 +427,8 @@ end
 end
 
 @testitem "groups made of several columns" begin
-    using ComposableFormulas: ComposableFormulas, Parameter, predictor, priors
+    using ComposableFormulas: ComposableFormulas, Parameter, predictor
+    using InferenceAdapters: priors, uncertain
     using Distributions
     using StatsModels
 
@@ -480,8 +481,8 @@ end
     ) ≈ E(θ)
     @test predictor(f, table; centred = :day_place) isa
         ComposableFormulas.Predictor
-    held = predictor(
-        f, table; priors = (; day_place = (; σ = Exponential(0.2)))
+    held = uncertain(
+        predictor(f, table), (:day_place, :σ) => Exponential(0.2)
     )
     @test priors(held).day_place.σ == Exponential(0.2)
     pooled(formula) = predictor(

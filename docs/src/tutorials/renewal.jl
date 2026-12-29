@@ -2,21 +2,13 @@
 #
 # This page is for anyone who wants infections in several places, with a reproduction number R that differs between them.
 # It assumes you have read [Effects of groups](@ref groups), and fits a renewal model for two places.
-# The code on this page uses these packages:
 #
 # ```julia
 # using Pkg
-# Pkg.add([
-#     PackageSpec(url = "https://github.com/EpiAware/ComposableFormulas.jl"),
-#     PackageSpec(url = "https://github.com/EpiAware/DistributionsInference.jl", rev = "18ba246b3da2202d4c08a44c20949eb6c58a4413"),
-#     PackageSpec(url = "https://github.com/EpiAware/ReproductionNumber.jl", rev = "8a0301a4831c9a8d8531d9e946717243dcedf9b0"),
-#     PackageSpec(url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "3cd1b98028d89def103056714a21d01f64252950"),
-# ])
-# Pkg.add([
-#     "StatsModels", "Distributions", "DataFramesMeta", "AlgebraOfGraphics",
-#     "CairoMakie", "StableRNGs", "Wren", "ForwardDiff"
-# ])
+# Pkg.add("ComposableFormulas")
 # ```
+#
+# The code on this page also uses StatsModels, Distributions, ReproductionNumber, CensoredDistributions, DataFramesMeta, AlgebraOfGraphics, CairoMakie, StableRNGs, InferenceAdapters, Wren and ForwardDiff.
 #
 # ## R for each place and day
 #
@@ -94,13 +86,15 @@ cases = rand.(StableRNG(1), Poisson.(infections));
 
 # A slope for each day adds up over 60 days, so its prior is narrow.
 
-R = predictor(
-    @formula(log(R) ~ 1 + place * day), table; by = (:place, :day),
-    priors = (;
-        intercept = Normal(0, 0.5),
-        coef = [Normal(0, 0.5), Normal(0, 0.02), Normal(0, 0.02)],
-    )
-);
+using InferenceAdapters: @uncertain, priors
+
+R = @uncertain R begin
+    intercept ~ Normal(0, 0.5)
+    place ~ Normal(0, 0.5)
+    day ~ Normal(0, 0.02)
+    place & day ~ Normal(0, 0.02)
+end
+priors(R)
 
 # [InferenceAdapters](https://distributionsinference.epiaware.org/dev/) turns the formula into a part of a larger model.
 # In a Wren model `r = R ~ part` draws the effects from their priors and gives R as the same matrix.

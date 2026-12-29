@@ -25,6 +25,7 @@
         levels = group === nothing ? [nothing] : unique(known[group])
         return WalkTerm(w.scale, column, days, group, levels)
     end
+    ComposableFormulas.model_priors(::WalkTerm) = (:z,)
     ComposableFormulas.parameters(w::WalkTerm) = (
         σ = Parameter(; lower = 0, prior = Exponential(0.1)),
         share = Parameter(; lower = 0, upper = 1),
@@ -124,17 +125,16 @@ end
 end
 
 @testitem "a term has priors and is fitted like others" setup = [Walks] begin
-    using ComposableFormulas: priors
+    using InferenceAdapters: priors, uncertain
     using InferenceAdapters
     using InferenceAdapters: logdensity, reconstruct_rows, to_logdensity
 
     trend = Walk(1.0)
     f = @formula(mu ~ 1 + (trend(day) | place))
     R = predictor(f, table; by = (:place, :day))
-    @test priors(R).trend_place == (
-        σ = Exponential(0.1), share = Uniform(0, 1),
-        z = fill(Normal(0, 1), 2, 4),
-    )
+    @test priors(R).trend_place.σ == Exponential(0.1)
+    @test priors(R).trend_place.share == Uniform(0, 1)
+    @test last(parameter_rows(R)).prior == Normal(0, 1)
     @test [(r.name, r.support) for r in parameter_rows(R)] == [
         (:intercept, (-Inf, Inf)), (Symbol("trend_place.σ"), (0.0, Inf)),
         (Symbol("trend_place.share"), (0.0, 1.0)),
@@ -149,15 +149,16 @@ end
         sum(logpdf.(Normal(), z)) + score(R(θ), y)
     @test logdensity(to_logdensity(R, y; loglik = score), x) ≈ byhand
 
-    held = predictor(
-        f, table; by = (:place, :day),
-        priors = (; trend_place = (; share = 0.7, z))
-    )
-    @test (@inferred reconstruct_rows(held, [0.3, 0.2])) == R(θ)
+    held = uncertain(R; trend_place = (; share = 0.7))
+    @test (@inferred reconstruct_rows(held, x[[1:2; 4:end]])) == R(θ)
+    # Without names every known number gets the prior of the term again.
+    @test priors(uncertain(held)).trend_place.share == Uniform(0, 1)
+    held = uncertain(R; trend_place = (; σ = 0.2))
+    @test priors(uncertain(held)).trend_place.σ == Exponential(0.1)
 end
 
 @testitem "errors about terms say what to write" setup = [Walks] begin
-    using ComposableFormulas: priors
+    using InferenceAdapters: uncertain
 
     trend = Walk(1.0)
     f = @formula(mu ~ 0 + trend(day))
@@ -173,8 +174,8 @@ end
     @test_throws "`trend.σ` has to be one number" R(
         (; trend = (; good..., σ = [1.0]))
     )
-    @test_throws "`trend.share` cannot go below 0 or above 1" priors(
-        predictor(f, table; priors = (; trend = (; share = Normal())))
+    @test_throws "`trend.share` cannot go below 0 or above 1" uncertain(
+        predictor(f, table), (:trend, :share) => Normal()
     )
     @test_throws "`(trend(day) | group)`" predictor(
         @formula(mu ~ place & trend(day)), table
@@ -196,7 +197,8 @@ end
 end
 
 @testitem "each group can have a parameter of its own" setup = [Walks] begin
-    using ComposableFormulas: priors
+    using InferenceAdapters: priors, uncertain
+    using InferenceAdapters: estimated_rows, reconstruct_rows
 
     # Noise around zero, with one `σ` or one for each group.
     struct Noise end
@@ -216,6 +218,7 @@ end
         σ = n.separate ? Parameter(length(n.levels); lower = 0) :
             Parameter(; lower = 0),
     )
+    ComposableFormulas.model_priors(::NoiseTerm) = ()
     ComposableFormulas.at_rows(n::NoiseTerm, data) =
         Int.(indexin(data[n.group], n.levels))
     ComposableFormulas.row_effects(at::Vector{Int}, θ) =
@@ -229,7 +232,11 @@ end
         θ = (; noise_place = (; σ = [1.0, 3.0]))
         @test E(θ) == repeat([1.0, 3.0], 4)
         @test predictor(E, table[2])(θ) == 3.0
-        @test length(priors(E).noise_place.σ) == 2
+        # One of them can be held, or have a prior of its own.
+        held = uncertain(E, (:noise_place, :σ, 2) => 3.0)
+        @test priors(held).noise_place.σ[2] == 3.0
+        @test length(only(estimated_rows(held)).value) == 1
+        @test reconstruct_rows(held, [1.0]) == E(θ)
     end
     E = predictor(f, table; separate = (; noise_place = :σ))
     @test endswith(sprint(show, E), "; separate = (; noise_place = :σ))")
@@ -253,7 +260,8 @@ end
 end
 
 @testsnippet OwnWalks begin
-    using ComposableFormulas: ComposableFormulas, Parameter, predictor, priors
+    using ComposableFormulas: ComposableFormulas, Parameter, predictor
+    using InferenceAdapters: priors, uncertain
     using Distributions, StatsModels
 
     # A walk for each group, with one `σ` or one each.
@@ -305,7 +313,8 @@ end
 end
 
 @testitem "a group parameter can have a formula" setup = [OwnWalks] begin
-    using InferenceAdapters: parameter_rows
+    using InferenceAdapters: Level, estimated_rows, logdensity, parameter_rows,
+        to_logdensity
     f = @formula(log(R) ~ 1 + (1 | place) + (walk(day) | place))
     inner = @formula(log(σ) ~ 1 + region + bend(size) + (1 | place))
     separate = (; walk_place = (; σ = inner))
@@ -339,24 +348,42 @@ end
             "log(σ) ~ 1 + region + bend(size) + (1 | place)))))"
     )
 
-    given = predictor(
-        f, table; levels, separate,
-        priors = (; walk_place = (; σ = (; intercept = Normal(-2, 1))))
+    law = Normal(-2, 1)
+    given = uncertain(E, (:walk_place, :σ, :intercept) => law)
+    @test priors(given).walk_place.σ.intercept == law
+    @test priors(given).walk_place.σ.region[:down] == Normal(0, 1)
+    # Numbers and priors inside the term, against the parameters by hand.
+    known = uncertain(
+        E, (:walk_place, :σ, Level(:region, :down)) => 0.3,
+        (:walk_place, :σ, :bend, :height) => Laplace(0, 1)
     )
-    @test priors(given).walk_place.σ.intercept == Normal(-2, 1)
+    y = E(θ)
+    normal(m, y) = sum(logpdf.(Normal.(m, 1), y))
+    half = truncated(Normal(0, 0.5); lower = 0)
+    (; intercept, place) = θ.walk_place.σ
+    byhand = sum(logpdf.(Normal(), [0.2; u; vec(θ.walk_place.z); -1.0; v])) +
+        logpdf(half, 0.5) + logpdf(half, place.σ) + logpdf(Laplace(0, 1), 0.1)
+    names = [row.name for row in estimated_rows(known)]
+    values = Dict(
+        :intercept => θ.intercept, Symbol("place.σ") => θ.place.σ,
+        Symbol("place.z") => θ.place.z,
+        Symbol("walk_place.σ.intercept") => intercept,
+        Symbol("walk_place.σ.bend.height") => 0.1,
+        Symbol("walk_place.σ.place.σ") => place.σ,
+        Symbol("walk_place.σ.place.z") => place.z,
+        Symbol("walk_place.z") => θ.walk_place.z
+    )
+    x = reduce(vcat, [vec(collect(values[name])) for name in names])
+    problem = to_logdensity(known, y; loglik = normal)
+    @test logdensity(problem, x) ≈ byhand + normal(E(θ), y)
     labels = Dict(
         row.name => row.labels for row in parameter_rows(E)
     )
     @test labels[Symbol("walk_place.σ.coef")] ==
         ["region: down (against region: up)"]
     @test labels[Symbol("walk_place.σ.place.z")] == places
-    @test_throws "a prior for `walk_place.σ.incept`" predictor(
-        f, table; levels, separate,
-        priors = (; walk_place = (; σ = (; incept = Normal())))
-    )
-    @test_throws "priors for `walk_place.σ` are a named tuple" predictor(
-        f, table; levels, separate,
-        priors = (; walk_place = (; σ = Exponential(1)))
+    @test_throws "no `walk_place.σ.incept`" uncertain(
+        E, (:walk_place, :σ, :incept) => Normal()
     )
 end
 

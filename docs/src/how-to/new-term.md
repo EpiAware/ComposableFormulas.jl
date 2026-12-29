@@ -3,13 +3,13 @@
 This page is for package authors who want their model to work inside a formula, as in `trend(week)`.
 You need a Julia type for the model.
 To use terms that exist already, see [Effects of groups](@ref groups).
-The code on this page uses these packages:
 
 ```julia
 using Pkg
-Pkg.add(url = "https://github.com/EpiAware/ComposableFormulas.jl")
-Pkg.add(["StatsModels", "Distributions"])
+Pkg.add("ComposableFormulas")
 ```
+
+The code on this page also uses StatsModels and InferenceAdapters.
 
 ## The whole of a term
 
@@ -62,17 +62,17 @@ The name `trend` is the one the user chose, and labels the parameters.
 | [`labels`](@ref ComposableFormulas.labels) | What `coefnames` says, if the names of the parameters are not enough |
 | [`model_priors`](@ref ComposableFormulas.model_priors) | Which parameters have a prior that is part of the model |
 
-The checks on sizes, the priors, the parameters held fixed and the fit all come from `parameters`.
+The checks on sizes, the priors, the known numbers and the fit all come from `parameters`.
 
 ```@example term
-using Distributions
-ComposableFormulas.priors(R).trend.σ
+using InferenceAdapters: priors
+priors(R)
 ```
 
-This is half of a normal distribution, as `σ` cannot go below 0.
+`σ` has half of a normal distribution, as it cannot go below 0.
 Give `Parameter` a `prior` where the range does not lead to a good one.
 
-The prior of `z` is part of the model, as it says that the steps are similar in size.
+The prior of `z` is part of the model, as it says that the steps are similar in size, so it is not listed and a user cannot change it.
 With `model_priors` a maximum likelihood fit, which has no priors, refuses the term with a clear error.
 A term with arrays and no such method is refused too, so return `()` if none of its priors are part of the model.
 

@@ -123,6 +123,7 @@ end
     using ADFixtures: AutoEnzyme, BY_WEEK, MANY, PAIRS, SIZED, TABLE,
         held_effects, turned_effects, walk
     using ComposableFormulas: predictor, offset
+    using InferenceAdapters: uncertain
     using DifferentiationInterface: gradient
     using Enzyme: Enzyme
     using ForwardDiff
@@ -150,7 +151,7 @@ end
             predictor(f, TABLE; centred = (; place = [TABLE[1].place])),
             centred, 6,
         ),
-        (predictor(f, TABLE; priors = (; place = (; σ = 0.3))), group, 6),
+        (uncertain(predictor(f, TABLE); place = (; σ = 0.3)), group, 6),
         (turned_effects(), covariates, 8), (held_effects(), covariates, 8),
         (
             predictor(
@@ -236,12 +237,12 @@ end
         check = occursin("Enzyme", backend) ? "right_or_refused" : "right"
         return _succeeds(
             SETUP * PARTS * """
-                using Distributions, InferenceAdapters
+                using ComposableFormulas, Distributions, InferenceAdapters
                 all(loss -> $check(loss, $backend), losses) || exit(1)
-                held = predictor(formula, people; priors = (; place = (; σ, z)))
+                held = InferenceAdapters.uncertain(R; place = (; σ))
                 rows = InferenceAdapters.reconstruct_rows
-                only_coefs(x) = sum(rows(held, x[1:3]))
-                right(only_coefs, $backend) || exit(1)
+                others(x) = sum(rows(held, x[[1:3; 5:6]]))
+                right(others, $backend) || exit(1)
                 """
         )
     end

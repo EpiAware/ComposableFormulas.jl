@@ -7,13 +7,13 @@ They assume you can load a table, and nothing about formulas.
 
 The risk of death rises with age.
 `predictor` turns that sentence, written as a formula, into a function that gives a risk for each row of a table.
-The example uses these packages:
 
 ```julia
 using Pkg
-Pkg.add(url = "https://github.com/EpiAware/ComposableFormulas.jl")
-Pkg.add(["StatsModels"])
+Pkg.add("ComposableFormulas")
 ```
+
+The example below also uses StatsModels.
 
 ```@example first
 using ComposableFormulas: predictor, logit
