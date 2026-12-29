@@ -9,13 +9,13 @@ Dates = "ade2ca70-3891-5945-98fb-dc099432e06a"
 DifferentiationInterface = "a0c0ee7d-e4b9-4e03-894e-1c5f64a51d63"
 DifferentiationInterfaceTest = "a82114a7-5aa3-49a8-9643-716bb13727a3"
 Distributions = "31c24e10-a181-5473-b8eb-7969acd0382f"
-DistributionsInference = "205dfa0f-445e-4692-a651-ee32c3bca9ae"
 Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
 EpiAwareADTools = "908e2895-a690-4874-a954-ca006cb9734d"
 EpiAwarePackageTools = "7aaea248-0d11-4a0d-a7dc-86da30abb951"
 ExplicitImports = "7d51a73a-1435-4ff3-83d9-f097790105c7"
 FlexiChains = "4a37a8b9-6e57-4b92-8664-298d46e639f7"
 ForwardDiff = "f6369f11-7733-5829-9624-2563aa707210"
+InferenceAdapters = "5e8eedcd-c207-4489-816b-82c33c576628"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 Pkg = "44cfe95a-1eb2-52ea-b672-e2afdf69b78f"
 StableRNGs = "860ef19b-820b-49d6-a774-d7a799459cd3"
@@ -32,9 +32,9 @@ Wren = "bcabdda7-19af-429b-97ac-a6b557ca0f6c"
 ComposableFormulas = {path = ".."}
 ComposedDistributions = {rev = "b7e1e9c8cfa4c7c169b2227028089cbf1849c1b1", url = "https://github.com/EpiAware/ComposedDistributions.jl"}
 ConvolvedDistributions = {rev = "50dd8aceaec2e9a1fd80be0920699bbb970940a7", url = "https://github.com/EpiAware/ConvolvedDistributions.jl"}
-DistributionsInference = {rev = "f795f77b15f6b7236ce3c9b72970e50d9e98d469", url = "https://github.com/EpiAware/DistributionsInference.jl"}
 EpiAwareADTools = {rev = "a86c2d625f596aa5c1ce34a2812d2cd71fc99a2b", url = "https://github.com/EpiAware/EpiAwareADTools.jl"}
 EpiAwarePackageTools = {rev = "3997689fd3c72a1757cfa03c8ff10edfbc2a86bc", url = "https://github.com/EpiAware/EpiAwarePackageTools.jl"}
+InferenceAdapters = {rev = "6a7a55670a5fa1e20171b0e11e71ac56a98911ac", url = "https://github.com/EpiAware/DistributionsInference.jl"}
 
 [compat]
 ADTypes = "1"
@@ -46,13 +46,13 @@ Dates = "1"
 DifferentiationInterface = "0.6, 0.7"
 DifferentiationInterfaceTest = "0.9, 0.10, 0.11"
 Distributions = "0.25"
-DistributionsInference = "0.2"
 Documenter = "1"
 EpiAwareADTools = "0.2.5"
 EpiAwarePackageTools = "0.6"
 ExplicitImports = "1.6"
 FlexiChains = "0.7"
 ForwardDiff = "0.10, 1"
+InferenceAdapters = "0.1"
 LinearAlgebra = "1"
 Pkg = "1"
 StableRNGs = "1"

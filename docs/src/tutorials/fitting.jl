@@ -62,13 +62,13 @@ priors(risk).place.σ
 #
 # ## The fit
 #
-# [DistributionsInference](https://distributionsinference.epiaware.org/stable/) turns the formula, the data and a likelihood into a model.
+# [InferenceAdapters](https://distributionsinference.epiaware.org/dev/) turns the formula, the data and a likelihood into a model.
 # The likelihood gets the risk for each row as a vector.
 # You write it, so weights for the rows go there, as in `sum(weights .* logpdf.(...))`.
 # A sampler can try values so far out that a risk rounds to 1, which `Binomial` refuses.
 # With `check_args = false` it scores them, and the sampler turns back.
 
-using DistributionsInference: from_inference, to_parameters, to_wren
+using InferenceAdapters: from_inference, to_parameters, to_wren
 using Wren, ForwardDiff
 
 died(p) = Binomial(300, p; check_args = false)

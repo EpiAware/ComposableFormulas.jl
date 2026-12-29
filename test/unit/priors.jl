@@ -1,7 +1,7 @@
 @testsnippet Fitting begin
     using ComposableFormulas: effects, priors
-    using Distributions, DistributionsInference, StatsModels
-    using DistributionsInference: from_inference, logdensity,
+    using Distributions, InferenceAdapters, StatsModels
+    using InferenceAdapters: from_inference, logdensity,
         reconstruct_rows, to_logdensity, to_parameters, to_turing, to_wren
 
     people = [
@@ -65,7 +65,7 @@ end
         )
         p = effects(formula, people; priors = given)
         @test (@inferred reconstruct_rows(p, free)) == p(truth)
-        estimated = DistributionsInference.estimated_rows(p)
+        estimated = InferenceAdapters.estimated_rows(p)
         @test sum(row -> length(row.value), estimated) == length(free)
     end
 end
@@ -195,7 +195,7 @@ end
 
 @testitem "some places centred is the same model" setup = [Fitting] begin
     using ComposableFormulas: ComposableFormulas
-    using DistributionsInference: estimated_rows, to_parameter_distribution
+    using InferenceAdapters: estimated_rows, to_parameter_distribution
     using StableRNGs: StableRNG
     using Statistics: mean, std
     using Turing: DynamicPPL
@@ -272,7 +272,7 @@ end
 
 @testitem "uncorrelated covariates are the same model" setup = [Fitting] begin
     using ComposableFormulas: ComposableFormulas
-    using DistributionsInference: DistributionsInference, estimated_rows,
+    using InferenceAdapters: InferenceAdapters, estimated_rows,
         to_parameter_distribution
     using LinearAlgebra: Diagonal, I, logabsdet
     using StableRNGs: StableRNG
@@ -301,7 +301,7 @@ end
     )
     y = make()(truth) .+ randn(rng, 60)
     problem(E) = to_logdensity(E, y; loglik = score)
-    rows(x, E) = DistributionsInference.reconstruct_rows(E, x)
+    rows(x, E) = InferenceAdapters.reconstruct_rows(E, x)
     together(θ) = reduce(vcat, [vec(collect(only(v))) for v in values(θ)])
 
     for centred in (nothing, :place, (; place = [2, 4]))
@@ -415,7 +415,7 @@ end
 end
 
 @testitem "single coefficients can be held" setup = [Fitting] begin
-    using DistributionsInference: estimated_rows, reconstruct_rows,
+    using InferenceAdapters: estimated_rows, reconstruct_rows,
         to_parameter_distribution
     using LinearAlgebra: I, logabsdet
     using StableRNGs: StableRNG
@@ -519,7 +519,7 @@ end
 end
 
 @testitem "a regression has a maximum likelihood fit" setup = [Fitting] begin
-    using DistributionsInference: estimated_rows, model_priors
+    using InferenceAdapters: estimated_rows, model_priors
     using ForwardDiff: ForwardDiff
     using StableRNGs: StableRNG
 
@@ -567,7 +567,7 @@ end
 end
 
 @testitem "groups need their priors" setup = [Fitting, OwnWalks] begin
-    using DistributionsInference: model_priors
+    using InferenceAdapters: model_priors
 
     y = zeros(9)
     normal(m, y) = sum(logpdf.(Normal.(m, 1), y))
@@ -637,4 +637,44 @@ end
     needs(f, ["steps.height"])
     said[] = ()
     needs(f, [])
+end
+
+@testitem "one prior for several numbers stays one" setup = [Fitting] begin
+    using InferenceAdapters: parameter_rows
+
+    table = [(; a = i, b = i^2, place) for i in 1.0:6.0 for place in 1:2]
+    f = @formula(mu ~ 1 + a + b + (1 | place))
+    laws(; keywords...) = [
+        r.name => r.prior
+            for r in parameter_rows(effects(f, table; keywords...))
+    ]
+    given(fixed) = last(first(laws(; priors = (; fixed))))
+    half = truncated(Normal(0, 0.5); lower = 0)
+    t = TDist(3)
+    @test laws() == [
+        :fixed => Normal(0, 1), Symbol("place.σ") => half,
+        Symbol("place.z") => Normal(0, 1),
+    ]
+    @test given(t) === t
+    # The same if every one is left to the default, or all but those held.
+    @test given(["a" => nothing]) === Normal(0, 1)
+    @test given(["a" => 0.5]) === Normal(0, 1)
+    @test given([0.5, nothing, nothing]) === Normal(0, 1)
+    # Priors given one by one are not compared.
+    @test given([t, t, t]) isa Distribution{Multivariate}
+    @test given(["a" => t]) isa Distribution{Multivariate}
+    mixed = laws(; centred = (; place = [1]))
+    @test last(mixed) == (Symbol("place.z") => Normal(0, 1))
+
+    # Every form has the same log density, also when `qr` moves the prior.
+    y = zeros(12)
+    normal(m, y) = sum(logpdf.(Normal.(m, 1), y))
+    x = [0.1, -0.2, 0.3, 0.4, 0.5, -0.6]
+    for qr in (false, true), prior in (Normal(0, 2), t)
+        one, several = map((prior, fill(prior, 3))) do fixed
+            E = effects(f, table; priors = (; fixed), qr)
+            logdensity(to_logdensity(E, y; loglik = normal), x)
+        end
+        @test one ≈ several
+    end
 end

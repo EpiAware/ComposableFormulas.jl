@@ -96,7 +96,7 @@ counts = rand.(
 # `counts` has a count for each of the 98 rows of `table`.
 # We fit both kinds of separate `σ` to the same counts.
 
-using DistributionsInference: to_parameters, to_wren
+using InferenceAdapters: to_parameters, to_wren
 using Wren, Mooncake
 
 loglik(R, counts) = sum(logpdf.(Poisson.(R; check_args = false), counts))

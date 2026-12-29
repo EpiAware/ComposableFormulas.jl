@@ -231,10 +231,10 @@ end
         check = occursin("Enzyme", backend) ? "right_or_refused" : "right"
         return _succeeds(
             SETUP * PARTS * """
-                using Distributions, DistributionsInference
+                using Distributions, InferenceAdapters
                 all(loss -> $check(loss, $backend), losses) || exit(1)
                 held = effects(formula, people; priors = (; place = (; σ, z)))
-                rows = DistributionsInference.reconstruct_rows
+                rows = InferenceAdapters.reconstruct_rows
                 only_fixed(x) = sum(rows(held, x[1:3]))
                 right(only_fixed, $backend) || exit(1)
                 """

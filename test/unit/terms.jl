@@ -125,8 +125,8 @@ end
 
 @testitem "a term has priors and is fitted like others" setup = [Walks] begin
     using ComposableFormulas: priors
-    using DistributionsInference
-    using DistributionsInference: logdensity, reconstruct_rows, to_logdensity
+    using InferenceAdapters
+    using InferenceAdapters: logdensity, reconstruct_rows, to_logdensity
 
     trend = Walk(1.0)
     f = @formula(mu ~ 1 + (trend(day) | place))

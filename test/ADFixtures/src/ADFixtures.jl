@@ -12,8 +12,8 @@ using DifferentiationInterface: DifferentiationInterface
 import DifferentiationInterfaceTest as DIT
 import ForwardDiff, ReverseDiff, Enzyme, Mooncake
 using ComposableFormulas: ComposableFormulas, Parameter, effects, logit, offset
-using Distributions: Binomial, logpdf
-using DistributionsInference: logdensity, to_logdensity
+using Distributions: Binomial, TDist, logpdf
+using InferenceAdapters: logdensity, to_logdensity
 using StatsModels: @formula
 
 export scenarios, backends, broken_scenario_names,
@@ -140,6 +140,17 @@ const NO_PRIORS = to_logdensity(
     ), DEATHS; loglik = deaths_score, priors = false
 )
 no_priors(x) = logdensity(NO_PRIORS, x)
+# One prior for several numbers.
+with_t_prior(formula; keywords...) = to_logdensity(
+    effects(
+        formula, TABLE; priors = (; fixed = 2.5 * TDist(3)), keywords...
+    ), DEATHS; loglik = deaths_score
+)
+const ONE_PRIOR = with_t_prior(@formula(logit(p) ~ 1 + age + week))
+one_prior(x) = logdensity(ONE_PRIOR, x)
+const ONE_PRIOR_TURNED =
+    with_t_prior(@formula(logit(p) ~ 1 + week + log(1 + week)); qr = true)
+one_prior_turned(x) = logdensity(ONE_PRIOR_TURNED, x)
 # One coefficient held at a number, without and with `qr`.
 held_effects(; keywords...) = effects(
     @formula(logit(p) ~ 1 + age + week + log(1 + week) + (1 | place)), TABLE;
@@ -261,6 +272,11 @@ function problems()
             x = abs.(start(7)),
         ),
         (name = "likelihood alone", f = no_priors, x = abs.(start(4)) / 3),
+        (name = "posterior, one scaled t prior", f = one_prior, x = start(3)),
+        (
+            name = "posterior, one scaled t prior and qr", f = one_prior_turned,
+            x = start(3),
+        ),
         (name = "posterior, qr", f = turned, x = abs.(start(8))),
         (
             name = "posterior, qr and a centred group", f = turned_centred,
