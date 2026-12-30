@@ -2,12 +2,19 @@
 
 This page is for package authors who want their model to work inside a formula, as in `trend(week)`. You need a Julia type for the model. To use terms that exist already, see [Effects of groups](/tutorials/groups#groups).
 
+```julia
+using Pkg
+Pkg.add("ComposableFormulas")
+```
+
+The code on this page also uses StatsModels and InferenceAdapters.
+
 ## The whole of a term
 
 Here a random walk becomes a term. The user makes the model beside the formula, and calls it on a column.
 
 ```julia
-using ComposableFormulas: ComposableFormulas, Parameter, effects
+using ComposableFormulas: ComposableFormulas, Parameter, predictor
 using StatsModels
 
 struct Walk end        # the model
@@ -27,14 +34,15 @@ function ComposableFormulas.at_rows(w::WalkTerm, data)
     return Int.(data[w.column] .- first(w.days) .+ 1)
 end
 ComposableFormulas.row_effects(day::Vector{Int}, θ) = cumsum(θ.σ .* θ.z)[day]
+ComposableFormulas.model_priors(::WalkTerm) = (:z,)
 ```
 
 A formula can now hold it.
 
 ```julia
 trend = Walk()
-R = effects(@formula(log(R) ~ 1 + trend(day)), [(; day) for day in 1:5])
-R((fixed = [0.0], trend = (σ = 0.1, z = [0, 1, 1, -1, 2])))
+R = predictor(@formula(log(R) ~ 1 + trend(day)), [(; day) for day in 1:5])
+R((intercept = 0.0, trend = (σ = 0.1, z = [0, 1, 1, -1, 2])))
 ```
 
 ```ansi
@@ -50,35 +58,36 @@ The name `trend` is the one the user chose, and labels the parameters.
 
 ## What each function does
 
-| Function                                                    | Gives                                                                  |
-|:----------------------------------------------------------- |:---------------------------------------------------------------------- |
-| [`read_term`](/lib/public#ComposableFormulas.read_term)     | Your own object, with the names, steps and groups that the term covers |
-| [`parameters`](/lib/public#ComposableFormulas.parameters)   | The size and range of each parameter                                   |
-| [`at_rows`](/lib/public#ComposableFormulas.at_rows)         | What the values need for the rows of a table                           |
-| [`row_effects`](/lib/public#ComposableFormulas.row_effects) | The effect in each row                                                 |
-| [`labels`](/lib/public#ComposableFormulas.labels)           | What `coefnames` says, if the names of the parameters are not enough   |
+| Function                                                      | Gives                                                                  |
+|:------------------------------------------------------------- |:---------------------------------------------------------------------- |
+| [`read_term`](/lib/public#ComposableFormulas.read_term)       | Your own object, with the names, steps and groups that the term covers |
+| [`parameters`](/lib/public#ComposableFormulas.parameters)     | The size and range of each parameter                                   |
+| [`at_rows`](/lib/public#ComposableFormulas.at_rows)           | What the values need for the rows of a table                           |
+| [`row_effects`](/lib/public#ComposableFormulas.row_effects)   | The effect in each row                                                 |
+| [`labels`](/lib/public#ComposableFormulas.labels)             | What `coefnames` says, if the names of the parameters are not enough   |
+| [`model_priors`](/lib/public#ComposableFormulas.model_priors) | Which parameters have a prior that is part of the model                |
 
-The checks on sizes, the priors, the parameters held fixed and the fit all come from `parameters`.
+The checks on sizes, the priors, the known numbers and the fit all come from `parameters`.
 
 ```julia
-using Distributions
-ComposableFormulas.priors(R).trend.σ
+using InferenceAdapters: priors
+priors(R)
 ```
 
 ```ansi
-Truncated Normal distribution
-Parameters:
-  μ = 0.0
-  σ = 0.5
-Truncation:
-  lower = 0.0
+intercept ~ Normal(0.0, 1.0)    # default
+trend.σ ~ truncated(Normal(0.0, 0.5), 0.0, nothing)    # default
 ```
 
-This is half of a normal distribution, as `σ` cannot go below 0. Give `Parameter` a `prior` where the range does not lead to a good one.
+`σ` has half of a normal distribution, as it cannot go below 0. Give `Parameter` a `prior` where the range does not lead to a good one. It can be one distribution for a whole array, such as a `Dirichlet` for shares that add up to 1.
+
+The prior of `z` is part of the model, as it says that the steps are similar in size, so it is not listed and a user cannot change it. With `model_priors` a maximum likelihood fit, which has no priors, refuses the term with a clear error. A term with arrays and no such method is refused too, so return `()` if none of its priors are part of the model.
 
 ## What `at_rows` returns
 
 Hold numbers in arrays, and not as single `Float64` fields. Enzyme cannot copy an object that has both, and Wren copies the arguments of a model.
+
+In `row_effects`, fill an array of a known size, and do not grow one with `push!`. Enzyme can lose part of the gradient of a vector that grows, without an error.
 
 ## Groups
 

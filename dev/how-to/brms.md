@@ -37,8 +37,33 @@ This page is for people who write formulas in R, and lists what to write here. S
 
 - Data and weights go in the likelihood, as in [Fitting a formula](/tutorials/fitting#fitting).
 
-- Priors go in `priors`, by the name of the parameter, as in `priors = (; fixed = Normal(0, 0.5))`.
+- `coefnames` says what each coefficient is.
 
-- `set_prior("constant(0)", coef = "x")` is `priors = (; fixed = ["x" => 0])`.
+## Priors
 
-- `coefnames` says what each parameter is.
+`priors` lists them, and `@uncertain` changes them. Both are from [InferenceAdapters](https://distributionsinference.epiaware.org/dev/).
+
+```julia
+using InferenceAdapters: @uncertain, priors
+
+risk = predictor(@formula(logit(p) ~ 1 + age + (1 | place)), people)
+priors(risk)
+risk = @uncertain risk begin
+    intercept ~ Normal(-3, 1)
+    coef ~ Normal(0, 2)
+    age["Old"] ~ Normal(0, 0.5)
+    place.σ ~ Exponential(0.2)
+end
+```
+
+| In brms                             | Here                                                                      |
+|:----------------------------------- |:------------------------------------------------------------------------- |
+| `class = "Intercept"`               | `intercept`, which is where every covariate is 0 and not at their average |
+| `class = "b"`                       | `coef`                                                                    |
+| `class = "b", coef = "ageOld"`      | `age["Old"]`                                                              |
+| `class = "b", coef = "ageOld:week"` | `age["Old"] & week`                                                       |
+| `class = "sd", group = "place"`     | `place.σ`                                                                 |
+| `class = "sd"`                      | One line for each group                                                   |
+| `constant(0)`                       | `week = 0`                                                                |
+
+The parameters are a named tuple with the same names, as in `(intercept = 0.0, coef = [0.2, -0.1])`.

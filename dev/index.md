@@ -1,6 +1,6 @@
 # ComposableFormulas
 
-Effects of age, place and other groups on any number in a model, written as a formula over a table.
+Write a formula over a table to make any number in a model depend on age, place and other groups.
 
 ## Why ComposableFormulas?
 - Write "effects of age and place" once, and use it for a reproduction number, a delay or a risk of death.
@@ -17,33 +17,35 @@ With Julia 1.12 or later:
 
 ```julia
 using Pkg
-Pkg.add(url = "https://github.com/EpiAware/ComposableFormulas.jl")
+Pkg.add("ComposableFormulas")
 ```
+
+The code on this page also uses StatsModels for `@formula`, and AlgebraOfGraphics and CairoMakie for the plot.
 
 ## Getting started
 
 The [tutorials](/tutorials/index#tutorials) walk through each kind of term.
 
-Here the reproduction number R depends on age, and differs between places. `effects` reads the formula and the table, and returns a function.
+Here the reproduction number R depends on age, and differs between places. `predictor` reads the formula and the table, and returns a function.
 
 ```julia
-using ComposableFormulas: effects
+using ComposableFormulas: predictor
 using StatsModels
 
 people = [(; age, place) for place in (:north, :south) for age in (:child, :adult, :old)]
-R = effects(@formula(log(R) ~ 1 + age + (1 | place)), people)
+R = predictor(@formula(log(R) ~ 1 + age + (1 | place)), people)
 
-coefnames(R)    # what each parameter is
+coefnames(R)    # what each coefficient is
 ```
 
 ```ansi
-(fixed = ["(Intercept)", "age: adult", "age: old"], place = [:north, :south])
+(coef = ["age: adult", "age: old"], place = [:north, :south])
 ```
 
-`fixed` has one number for each name above, and `place` has `σ`, how much places differ, and `z`, one number for each place. The left side, `log(R)`, says that the effects add up on the log scale.
+`intercept` is a child, `coef` compares each other age with that, and `place` has `σ`, how much places differ, and `z`, one number for each place. The left side, `log(R)`, says that the effects add up on the log scale.
 
 ```julia
-θ = (fixed = [log(1.5), log(0.8), log(0.5)], place = (σ = 0.2, z = [-1.0, 1.0]))
+θ = (intercept = log(1.5), coef = [log(0.8), log(0.5)], place = (σ = 0.2, z = [-1.0, 1.0]))
 
 R(θ)    # R for each row of `people`, from 0.61 to 1.83
 ```
@@ -58,7 +60,7 @@ R(θ)    # R for each row of `people`, from 0.61 to 1.83
  0.9160520686201274
 ```
 
-`priors(R)`, from `using ComposableFormulas: priors`, gives a prior for each parameter once Distributions is loaded. [DistributionsInference](https://distributionsinference.epiaware.org/stable/) then fits the formula with Wren or Turing, as the fitting tutorial in the documentation shows.
+[InferenceAdapters](https://distributionsinference.epiaware.org/dev/) lists and changes the priors, and fits the formula with Wren or Turing, as the fitting tutorial in the documentation shows.
 
 A bar for each row, with [AlgebraOfGraphics](https://aog.makie.org/stable/), shows that age has the same effect in both places:
 
@@ -72,21 +74,29 @@ draw(
 )
 ```
 
-![](uamkrvr.png){width=600px height=450px}
+![](ofhbpdl.png){width=600px height=450px}
 
 ## Related packages
-- [ReproductionNumber.jl](https://github.com/EpiAware/ReproductionNumber.jl) turns an R for each group and day into infections.
+- [ComposableTimeSeries.jl](https://composabletimeseries.epiaware.org/dev/) has random walks, autoregressions and other series that can be a term in a formula.
+
+- [ReproductionNumber.jl](https://reproductionnumber.epiaware.org/dev/) turns an R for each group and day into infections.
 
 - [CensoredDistributions.jl](https://censoreddistributions.epiaware.org/stable/) scores delays, whose parameters can come from a formula.
 
 - [ComposedDistributions.jl](https://composeddistributions.epiaware.org/dev/) builds pathways, whose delays and risks can come from a formula.
 
-- [DistributionsInference.jl](https://distributionsinference.epiaware.org/stable/) fits the effects to data.
+- [InferenceAdapters.jl](https://distributionsinference.epiaware.org/dev/) fits the effects to data.
 
 - [StatsModels.jl](https://juliastats.org/StatsModels.jl/stable/) provides `@formula` and the coding of groups.
 
 ## Where to learn more
 - [GitHub Repository](https://github.com/EpiAware/ComposableFormulas.jl)
+
+## Contributors
+
+Thanks to everyone who has contributed.
+
+      Sam Abbott💻
 
 ## Contributing
 

@@ -2,12 +2,19 @@
 
 This page is for anyone who needs a number in a model, such as a reproduction number R, to depend on who and where people are. It assumes you can load a table in Julia, and nothing about formulas.
 
+```julia
+using Pkg
+Pkg.add("ComposableFormulas")
+```
+
+The code on this page also uses StatsModels, DataFramesMeta, AlgebraOfGraphics and CairoMakie.
+
 ## A table and a formula
 
 Each row of the table is an age and a place, and the formula gives a number for each row. Any Tables.jl table works, such as a `DataFrame`.
 
 ```julia
-using ComposableFormulas: effects
+using ComposableFormulas: predictor
 using StatsModels
 using DataFramesMeta, AlgebraOfGraphics, CairoMakie
 
@@ -26,27 +33,29 @@ bars(df) = draw(
 );
 ```
 
-## Fixed effects
+`people` has 12 rows, and `bars` will plot a number for each of them.
+
+## Intercept and coefficients
 
 The function on the left side is the _link_, the scale on which the effects add up. With `log(R)` that is the log scale, so each effect multiplies R. A column that is not numbers, such as age, puts the rows into groups. The first group is the one the others are compared with, and its value is the intercept.
 
 ```julia
-R = effects(@formula(log(R) ~ 1 + age), people)
+R = predictor(@formula(log(R) ~ 1 + age), people)
 coefnames(R)
 ```
 
 ```ansi
-(fixed = ["(Intercept)", "age: Adult", "age: Old"],)
+(coef = ["age: Adult", "age: Old"],)
 ```
 
-`fixed` has a number for each of these names. Here R is 1.5 for a child, and adults and older people have 0.8 and 0.5 times that.
+`coef` has a number for each of these names, and `intercept` is the first age, on the log scale. Here R is 1.5 for a child, and adults and older people have 0.8 and 0.5 times that.
 
 ```julia
-fixed = [log(1.5), log(0.8), log(0.5)]
-bars(@transform(people, :R = R((; fixed))))
+intercept, coef = log(1.5), [log(0.8), log(0.5)]
+bars(@transform(people, :R = R((; intercept, coef))))
 ```
 
-![](mlmskik.png){width=800px height=300px}
+![](qvgiemy.png){width=800px height=300px}
 
 Every place has the same three bars, as the formula does not mention place.
 
@@ -55,10 +64,10 @@ Every place has the same three bars, as the formula does not mention place.
 `(1 | place)` gives each place its own effect, `σ * z`. `z` has a number for each place, and `σ` is how much places differ. In a [fit](/tutorials/fitting#fitting) `z` has a standard normal prior, which makes places similar to each other, and `σ` is learnt from the data. When the groups are branches of a [ComposedDistributions](https://composeddistributions.epiaware.org/dev/) tree and not rows of a table, its `pool` does the same.
 
 ```julia
-R = effects(@formula(log(R) ~ 1 + age + (1 | place)), people)
+R = predictor(@formula(log(R) ~ 1 + age + (1 | place)), people)
 z = [-1.0, 0.5, 1.5, 0.0]
 spread = mapreduce(vcat, [0.0, 0.2, 0.5]) do σ
-    @transform(people, :R = R((; fixed, place = (; σ, z))), :σ = "σ = $σ")
+    @transform(people, :R = R((; intercept, coef, place = (; σ, z))), :σ = "σ = $σ")
 end
 draw(
     data(spread) *
@@ -69,7 +78,7 @@ draw(
 )
 ```
 
-![](kuyheho.png){width=800px height=350px}
+![](mlymntk.png){width=800px height=350px}
 
 With `σ` at 0 places are the same, and they move apart as it grows.
 
@@ -78,12 +87,12 @@ With `σ` at 0 places are the same, and they move apart as it grows.
 `0 + age & place` gives every pair of an age and a place a parameter of its own. `age * place` fits the same thing, as differences from the first pair.
 
 ```julia
-interaction = effects(@formula(log(R) ~ 0 + age & place), people)
+interaction = predictor(@formula(log(R) ~ 0 + age & place), people)
 R_pair = [1.5, 1.2, 0.7, 1.5, 0.6, 0.5, 1.0, 1.2, 0.4, 0.8, 0.8, 0.8]
-bars(@transform(people, :R = interaction((; fixed = log.(R_pair)))))
+bars(@transform(people, :R = interaction((; coef = log.(R_pair)))))
 ```
 
-![](ylkhtcs.png){width=800px height=300px}
+![](mnjdtow.png){width=800px height=300px}
 
 Each bar is free, which needs enough data for every pair. `(1 | age & place)` instead makes the pairs similar to each other, with the parameters `age_place = (σ, z)`.
 
@@ -95,11 +104,11 @@ A column of numbers has a slope. `(week | place)` gives each place a slope of it
 weeks = DataFrame(
     [(; place, week) for place in ["North", "South", "West"] for week in 0:12]
 )
-trend = effects(
+trend = predictor(
     @formula(log(R) ~ 1 + week + (1 | place) + (week | place)), weeks
 )
 θ = (
-    fixed = [log(1.5), -0.04], place = (σ = 0.2, z = [-1.0, 0.0, 1.0]),
+    intercept = log(1.5), coef = [-0.04], place = (σ = 0.2, z = [-1.0, 0.0, 1.0]),
     week_place = (σ = 0.03, z = [1.0, 0.0, -1.0]),
 )
 draw(
@@ -109,7 +118,7 @@ draw(
 )
 ```
 
-![](yrawguw.png){width=600px height=450px}
+![](lyaagjq.png){width=600px height=450px}
 
 R falls everywhere, and fastest in the West, where it starts highest. The intercepts and the slopes are independent, unlike `(1 + week | place)` in lme4.
 
@@ -126,8 +135,8 @@ towns = DataFrame(
             for age in ["Child", "Adult", "Old"]
     ]
 )
-cases = effects(@formula(log(cases) ~ 1 + age + offset(log(population))), towns)
-rates = (; fixed = [log(0.002), log(1.5), log(3)])
+cases = predictor(@formula(log(cases) ~ 1 + age + offset(log(population))), towns)
+rates = (intercept = log(0.002), coef = [log(1.5), log(3)])
 draw(
     data(@transform(towns, :cases = cases(rates))) *
         mapping(
@@ -137,7 +146,7 @@ draw(
 )
 ```
 
-![](kliylrp.png){width=600px height=450px}
+![](ylhbkse.png){width=600px height=450px}
 
 Cases double when the population does, and the effects of age are on the rate for each person.
 
@@ -149,10 +158,10 @@ A line list has a row for each person, and the results are wanted for each age a
 linelist = DataFrame(
     age = ["Old", "Child", "Old"], place = ["West", "North", "North"]
 )
-delay = effects(
+delay = predictor(
     @formula(mu ~ 1 + age + (1 | place)), linelist; levels = people
 )
-θ_delay = (fixed = [1.0, 0.2, 0.5], place = (σ = 0.3, z))
+θ_delay = (intercept = 1.0, coef = [0.2, 0.5], place = (σ = 0.3, z))
 delay(θ_delay)
 ```
 
@@ -163,10 +172,10 @@ delay(θ_delay)
  1.2
 ```
 
-These are the three people, and `mu` is the log of the median delay. `effects(delay, people)` is the same effects for every age and place, and takes the same parameters.
+These are the three people, and `mu` is the log of the median delay. `predictor(delay, people)` gives the delay for every age and place, and takes the same parameters.
 
 ```julia
-by_group = effects(delay, people)
+by_group = predictor(delay, people)
 draw(
     data(@transform(people, :median = exp.(by_group(θ_delay)))) *
         mapping(
@@ -176,6 +185,6 @@ draw(
 )
 ```
 
-![](fxopdrm.png){width=600px height=450px}
+![](pbxtatf.png){width=600px height=450px}
 
 Every age and place has a delay, including those of nobody in the line list.

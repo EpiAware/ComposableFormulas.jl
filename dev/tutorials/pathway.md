@@ -2,12 +2,19 @@
 
 This page is for anyone who follows patients through several events, with delays and risks that depend on who they are. It assumes you have read [Effects of groups](/tutorials/groups#groups).
 
+```julia
+using Pkg
+Pkg.add("ComposableFormulas")
+```
+
+The code on this page also uses StatsModels, Distributions, ComposedDistributions, DataFramesMeta, AlgebraOfGraphics, CairoMakie, StableRNGs, InferenceAdapters, Wren and ForwardDiff.
+
 ## A formula for each number
 
 The delay from onset to admission depends on age and place, and the risk of death on age. Each has a formula of its own, for the same table with a row for each patient.
 
 ```julia
-using ComposableFormulas: effects, logit
+using ComposableFormulas: predictor, logit
 using StatsModels, Distributions, ComposedDistributions
 using DataFramesMeta, AlgebraOfGraphics, CairoMakie
 using StableRNGs: StableRNG
@@ -18,8 +25,8 @@ patients = DataFrame(
             for age in ["Child", "Adult", "Old"]
     ]
 )
-delay = effects(@formula(mu ~ 1 + age + place), patients)
-risk = effects(@formula(logit(p) ~ 1 + age), patients);
+delay = predictor(@formula(mu ~ 1 + age + place), patients)
+risk = predictor(@formula(logit(p) ~ 1 + age), patients);
 ```
 
 ## A pathway for each patient
@@ -33,8 +40,8 @@ pathway(mu, p) = sequential(
         :death => (Gamma(2.0, 4.0), p), :discharge => Gamma(3.0, 3.0)
     )
 )
-θ_delay = (; fixed = [0.7, 0.3, 0.7, 0.6])
-θ_risk = (; fixed = [-3.0, 1.0, 2.5])
+θ_delay = (intercept = 0.7, coef = [0.3, 0.7, 0.6])
+θ_risk = (intercept = -3.0, coef = [1.0, 2.5])
 pathways = pathway.(delay(θ_delay), risk(θ_risk));
 ```
 
@@ -74,13 +81,15 @@ Older people are admitted later and die more often, and delays are longer in the
 The records depend on the parameters of both formulas, so one Wren model estimates them all. Each formula becomes a part of it, built once with `to_wren`. In the model `delay ~ delays` draws the parameters of the delay from their priors, and gives the number for each patient.
 
 ```julia
-using DistributionsInference: from_inference, to_parameters, to_wren
+using InferenceAdapters: from_inference, to_parameters, to_wren
 using Wren, ForwardDiff
 
-risk = effects(
-    @formula(logit(p) ~ 1 + age), patients;
-    priors = (; fixed = [Normal(-3, 1), Normal(0, 2), Normal(0, 2)])
-)
+using InferenceAdapters: @uncertain
+
+risk = @uncertain predictor(@formula(logit(p) ~ 1 + age), patients) begin
+    intercept ~ Normal(-3, 1)
+    coef ~ Normal(0, 2)
+end
 
 @wren function hospital(delays, risks, records)
     mu = delay ~ delays
@@ -98,11 +107,11 @@ chain = Wren.nuts(
 
 ```julia
 function compared(E, θ, prefix)
-    fixed = reduce(hcat, to_parameters(E, chain; prefix).fixed)
+    coef = reduce(hcat, to_parameters(E, chain; prefix).coef)
     return DataFrame(
-        name = coefnames(E).fixed, truth = θ.fixed,
-        lower = quantile.(eachrow(fixed), 0.05),
-        upper = quantile.(eachrow(fixed), 0.95), on = "$prefix"
+        name = coefnames(E).coef, truth = θ.coef,
+        lower = quantile.(eachrow(coef), 0.05),
+        upper = quantile.(eachrow(coef), 0.95), on = "$prefix"
     )
 end
 estimates = vcat(
