@@ -13,7 +13,8 @@ import DifferentiationInterfaceTest as DIT
 import ForwardDiff, ReverseDiff, Enzyme, Mooncake
 using ComposableFormulas: ComposableFormulas, Parameter, logit, offset,
     predictor
-using Distributions: Binomial, Laplace, Normal, TDist, logpdf, truncated
+using Distributions: Binomial, Dirichlet, Laplace, Normal, TDist, logpdf,
+    product_distribution, truncated
 using InferenceAdapters: Level, uncertain, logdensity, to_logdensity
 using StatsModels: @formula
 
@@ -230,6 +231,35 @@ one_held_turned(x) = logdensity(HELD_TURNED, x)
 
 # A term as another package adds one: a walk in each place, with `σ` and `z`.
 struct Walk end
+# One with a prior for a whole array: shares that add up to 1 in each column.
+# Enzyme refuses the density of a `Dirichlet` that holds a `Vector`.
+struct Weights{N} <: AbstractVector{Float64}
+    values::NTuple{N, Float64}
+end
+Base.size(::Weights{N}) where {N} = (N,)
+Base.@propagate_inbounds Base.getindex(w::Weights, i::Int) = w.values[i]
+struct Shares end
+struct SharesTerm end
+const SHARES_PRIOR = product_distribution(
+    Dirichlet(Weights((1.0, 2.0, 3.0))), Dirichlet(Weights((4.0, 1.0, 1.0)))
+)
+ComposableFormulas.read_term(::Shares, columns, data, known) = SharesTerm()
+ComposableFormulas.parameters(::SharesTerm) =
+    (; share = Parameter(3, 2; lower = 0, upper = 1, prior = SHARES_PRIOR))
+ComposableFormulas.model_priors(::SharesTerm) = ()
+ComposableFormulas.at_rows(::SharesTerm, data) =
+    mod1.(eachindex(data.week), 6)
+ComposableFormulas.row_effects(at::Vector{Int}, θ) = θ.share[at]
+const shares = Shares()
+const SHARES = to_logdensity(
+    predictor(@formula(logit(p) ~ 1 + age + shares(week)), TABLE), DEATHS;
+    loglik = deaths_score
+)
+# From any numbers above 0, as a density has none beside the shares.
+function shared_out(x)
+    each = reshape(x[3:8], 3, 2)
+    return logdensity(SHARES, [x[1:2]; vec(each ./ sum(each; dims = 1))])
+end
 struct WalkTerm
     levels::Vector
 end
@@ -362,6 +392,10 @@ function problems()
         (
             name = "posterior, many coefficients and groups", f = wide,
             x = abs.(start(20)) / 3,
+        ),
+        (
+            name = "posterior, one prior for a whole array", f = shared_out,
+            x = [-0.4, 0.3, 0.4, 0.3, 0.7, 0.9, 0.5, 0.2],
         ),
         (name = "posterior, qr", f = turned, x = abs.(start(8))),
         (

@@ -22,6 +22,8 @@ The fields are internal: `size`, `lower`, `upper` and `prior`.
 # Keyword Arguments
 - `lower`, `upper`: the range of the number, or of each element.
 - `prior`: a distribution for the number, or for each element.
+  It can also be one for the whole array, of the same size, such as a
+  `Dirichlet` for numbers that add up to 1.
 
 # Examples
 
@@ -50,8 +52,18 @@ function Parameter(
     lower < upper || throw(
         ArgumentError("`lower` has to be below `upper`, got $lower and $upper")
     )
+    _is_whole(prior) && Base.size(prior) != size && throw(
+        DimensionMismatch(
+            "the prior of a parameter of size $size is for numbers of size " *
+                "$(Base.size(prior))"
+        )
+    )
     return Parameter(map(Int, size), Float64(lower), Float64(upper), prior)
 end
+
+# Whether a prior is one distribution for a whole array.
+_is_whole(prior) = false
+_is_whole(prior::Distribution) = !(prior isa UnivariateDistribution)
 
 @doc raw"""
     read_term(model, columns, data, known)

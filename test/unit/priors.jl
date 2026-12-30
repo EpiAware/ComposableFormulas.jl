@@ -1007,3 +1007,170 @@ end
     same = to_parameters(E, reshape([x[1:3]; σ; x[5:6]], :, 1))
     @test part[Symbol("place.level")] ≈ same[Symbol("place.level")]
 end
+
+# A term whose parameter has one prior for the whole array: the share of a total
+# on each day of a cycle, or on each day and in each phase of it.
+@testsnippet WholeArrayPriors begin
+    using ComposableFormulas: ComposableFormulas, Parameter, predictor
+    using Distributions, StatsModels
+    using InferenceAdapters: estimated_rows, logdensity, parameter_rows, priors,
+        to_logdensity, to_wren, uncertain, @uncertain
+
+    struct Shares{P}
+        prior::P
+    end
+    struct SharesTerm{P}
+        prior::P
+        column::Symbol
+    end
+    ComposableFormulas.read_term(s::Shares, columns, data, known) =
+        SharesTerm(s.prior, only(columns))
+    ComposableFormulas.parameters(s::SharesTerm) = (
+        total = Parameter(; lower = 0),
+        share = Parameter(
+            size(s.prior)...; lower = 0, upper = 1, s.prior
+        ),
+    )
+    ComposableFormulas.model_priors(::SharesTerm) = ()
+    ComposableFormulas.at_rows(s::SharesTerm, data) =
+        mod1.(data[s.column], length(s.prior))
+    ComposableFormulas.row_effects(at::Vector{Int}, θ) =
+        θ.total .* θ.share[at]
+
+    days = [(; day) for day in 1:12]
+    y = [0.1 * day for day in 1:12]
+    normal(m, y) = sum(logpdf.(Normal.(m, 1), y))
+    density(E, x) = logdensity(to_logdensity(E, y; loglik = normal), x)
+    first_law = Dirichlet([1.0, 2.0, 3.0])
+    second_law = Dirichlet([4.0, 1.0, 1.0])
+end
+
+@testitem "one prior for a whole array" setup = [WholeArrayPriors] begin
+    half = truncated(Normal(0, 0.5); lower = 0)
+    shares = [0.2, 0.3, 0.5]
+    # A vector, a matrix, and a matrix whose columns have different priors.
+    for (law, share) in (
+            first_law => shares,
+            product_distribution(first_law, first_law) => [shares shares],
+            product_distribution(first_law, second_law) =>
+                [shares reverse(shares)],
+        )
+        cycle = Shares(law)
+        E = predictor(@formula(mu ~ 1 + cycle(day)), days)
+        θ = (intercept = 0.4, cycle = (; total = 0.7, share))
+        x = [0.4; 0.7; vec(share)]
+        @test density(E, x) ≈ normal(E(θ), y) + logpdf(Normal(), 0.4) +
+            logpdf(half, 0.7) + logpdf(law, share)
+        # Elsewhere a share below 0 has no density.
+        @test density(E, [0.4; 0.7; -shares; vec(share)[4:end]]) == -Inf
+
+        name = Symbol("cycle.share")
+        row = only(filter(r -> r.name === name, parameter_rows(E)))
+        @test row.prior === law
+        @test row.value ≈ mean(law)
+        @test size(row.value) == size(law)
+        # It is one line of the priors, and not one for each number.
+        text = split(sprint(show, MIME("text/plain"), priors(E)), "\n")
+        @test length(text) == 3
+        @test text[3] == "cycle.share ~ $law    # default"
+    end
+end
+
+@testitem "fitting with one for a whole array" setup = [WholeArrayPriors] begin
+    using ForwardDiff: ForwardDiff
+    using InferenceAdapters: to_parameters
+    using StableRNGs: StableRNG
+    using Statistics: mean
+    using Wren: Wren
+
+    cycle = Shares(product_distribution(first_law, second_law))
+    long = [(; day) for day in 1:600]
+    E = predictor(@formula(mu ~ 0 + cycle(day)), long)
+    share = [0.2 0.6; 0.3 0.3; 0.5 0.1]
+    rng = StableRNG(1)
+    counts = 2 .* share[mod1.(1:600, 6)] .+ 0.1 .* randn(rng, 600)
+    near(m, y) = sum(logpdf.(Normal.(m, 0.1), y))
+    chain = Wren.nuts(
+        rng, to_wren(E, counts; loglik = near), 1000, 1;
+        adtype = Wren.AutoForwardDiff(), progress = false
+    )
+    draws = vec(to_parameters(E, chain)[Symbol("cycle.share")])
+    @test size(first(draws)) == (3, 2)
+    @test all(draw -> all(isapprox.(sum(draw; dims = 1), 1)), draws)
+    @test mean(draws) ≈ share atol = 0.02
+end
+
+@testitem "changing the prior of a whole array" setup = [WholeArrayPriors] begin
+    cycle = Shares(first_law)
+    E = predictor(@formula(mu ~ 1 + cycle(day)), days)
+    x = [0.4, 0.7, 0.2, 0.3, 0.5]
+    changed = @uncertain E begin
+        cycle.share ~ second_law
+    end
+    @test density(changed, x) ≈ density(E, x) - logpdf(first_law, x[3:5]) +
+        logpdf(second_law, x[3:5])
+    @test !occursin(
+        "share ~ $second_law    # default",
+        sprint(show, MIME("text/plain"), priors(changed))
+    )
+    # Another change leaves it as it is.
+    both = @uncertain changed begin
+        cycle.total = 0.7
+    end
+    @test density(both, x[[1; 3:5]]) ≈
+        density(changed, x) - logpdf(truncated(Normal(0, 0.5); lower = 0), 0.7)
+
+    known = @uncertain E begin
+        cycle.share = [0.2, 0.3, 0.5]
+    end
+    @test density(known, x[1:2]) ≈ density(E, x) - logpdf(first_law, x[3:5])
+    @test [row.name for row in estimated_rows(known)] ==
+        [:intercept, Symbol("cycle.total")]
+
+    # A joint prior of other parameters beside it.
+    law = MvNormal([0.0, 0.0], [1.0 0.5; 0.5 1.0])
+    steps = [(; day, a = sin(day), b = cos(day)) for day in 1:12]
+    F = predictor(@formula(mu ~ 1 + a + b + cycle(day)), steps)
+    joint = uncertain(F, [:a, :b] => law)
+    z = [0.4, 0.1, 0.2, 0.7, 0.2, 0.3, 0.5]
+    @test density(joint, z) ≈ density(F, z) - sum(logpdf.(Normal(), z[2:3])) +
+        logpdf(law, z[2:3])
+
+    share = (:cycle, :share)
+    @test_throws "`cycle.share` is 3 numbers with one prior" uncertain(
+        E, share => Dirichlet(ones(4))
+    )
+    @test_throws "is 3 numbers with one prior" uncertain(E, share => Beta(1, 1))
+    @test_throws "`cycle.share` cannot go below 0 or above 1" uncertain(
+        E, share => MvNormal(zeros(3), [1.0 0 0; 0 1 0; 0 0 1])
+    )
+    @test_throws "cannot go below 0 or above 1" uncertain(
+        E, share => [0.2, -0.3, 0.5]
+    )
+    @test_throws "size (4,) is for numbers of size (3,)" Parameter(
+        4; prior = first_law
+    )
+end
+
+@testitem "the range of a prior of a whole array" begin
+    using ComposableFormulas: Parameter, _is_inside, _start
+    using Distributions
+
+    covariance = [1.0 0.2; 0.2 1.0]
+    # The law, the range of the parameter, and whether the law stays in it.
+    for (law, lower, upper, inside) in (
+            (Dirichlet(ones(3)), 0, 1, true),
+            (MvNormal(covariance), 0, Inf, false),
+            (MvNormal(covariance), -Inf, Inf, true),
+            (MvLogNormal(covariance), 0, Inf, true),
+            (MvLogNormal(covariance), 0, 1, false),
+            (product_distribution([Gamma(2, 1), Normal()]), 0, Inf, false),
+            (LKJ(3, 1.0), -1, 1, true),
+        )
+        p = Parameter(size(law)...; lower, upper, prior = law)
+        @test _is_inside(p, law) == inside
+    end
+    # One without a mean starts in the range.
+    law = MvTDist(1, zeros(2), covariance)
+    @test all(>(0), _start(Parameter(2; lower = 0, prior = law), law))
+end

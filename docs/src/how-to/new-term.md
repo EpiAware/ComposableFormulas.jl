@@ -71,6 +71,7 @@ priors(R)
 
 `σ` has half of a normal distribution, as it cannot go below 0.
 Give `Parameter` a `prior` where the range does not lead to a good one.
+It can be one distribution for a whole array, such as a `Dirichlet` for shares that add up to 1.
 
 The prior of `z` is part of the model, as it says that the steps are similar in size, so it is not listed and a user cannot change it.
 With `model_priors` a maximum likelihood fit, which has no priors, refuses the term with a clear error.
