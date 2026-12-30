@@ -1,18 +1,13 @@
 # Settings that differ between groups
 
-This page is for anyone with a series in each place, some of which change faster than others. It assumes you have read [Effects of groups](/tutorials/groups#groups) and [Fitting a formula](/tutorials/fitting#fitting). The code on this page uses these packages:
+This page is for anyone with a series in each place, some of which change faster than others. It assumes you have read [Effects of groups](/tutorials/groups#groups) and [Fitting a formula](/tutorials/fitting#fitting).
 
 ```julia
 using Pkg
-Pkg.add([
-    PackageSpec(url = "https://github.com/EpiAware/ComposableFormulas.jl"),
-    PackageSpec(url = "https://github.com/EpiAware/DistributionsInference.jl", rev = "18ba246b3da2202d4c08a44c20949eb6c58a4413"),
-])
-Pkg.add([
-    "StatsModels", "Distributions", "DataFramesMeta", "AlgebraOfGraphics",
-    "CairoMakie", "StableRNGs", "Wren", "Mooncake"
-])
+Pkg.add("ComposableFormulas")
 ```
+
+The code on this page also uses StatsModels, Distributions, DataFramesMeta, AlgebraOfGraphics, CairoMakie, StableRNGs, InferenceAdapters, Wren and Mooncake.
 
 ## A walk in each place
 

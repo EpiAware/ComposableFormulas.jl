@@ -1,20 +1,13 @@
 # Formulas in a patient pathway
 
-This page is for anyone who follows patients through several events, with delays and risks that depend on who they are. It assumes you have read [Effects of groups](/tutorials/groups#groups). The code on this page uses these packages:
+This page is for anyone who follows patients through several events, with delays and risks that depend on who they are. It assumes you have read [Effects of groups](/tutorials/groups#groups).
 
 ```julia
 using Pkg
-Pkg.add([
-    PackageSpec(url = "https://github.com/EpiAware/ComposableFormulas.jl"),
-    PackageSpec(url = "https://github.com/EpiAware/DistributionsInference.jl", rev = "18ba246b3da2202d4c08a44c20949eb6c58a4413"),
-    PackageSpec(url = "https://github.com/EpiAware/ComposedDistributions.jl", rev = "b7e1e9c8cfa4c7c169b2227028089cbf1849c1b1"),
-    PackageSpec(url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "50dd8aceaec2e9a1fd80be0920699bbb970940a7"),
-])
-Pkg.add([
-    "StatsModels", "Distributions", "DataFramesMeta", "AlgebraOfGraphics",
-    "CairoMakie", "StableRNGs", "Wren", "ForwardDiff"
-])
+Pkg.add("ComposableFormulas")
 ```
+
+The code on this page also uses StatsModels, Distributions, ComposedDistributions, DataFramesMeta, AlgebraOfGraphics, CairoMakie, StableRNGs, InferenceAdapters, Wren and ForwardDiff.
 
 ## A formula for each number
 
@@ -91,10 +84,12 @@ The records depend on the parameters of both formulas, so one Wren model estimat
 using InferenceAdapters: from_inference, to_parameters, to_wren
 using Wren, ForwardDiff
 
-risk = predictor(
-    @formula(logit(p) ~ 1 + age), patients;
-    priors = (; intercept = Normal(-3, 1), coef = Normal(0, 2))
-)
+using InferenceAdapters: @uncertain
+
+risk = @uncertain predictor(@formula(logit(p) ~ 1 + age), patients) begin
+    intercept ~ Normal(-3, 1)
+    coef ~ Normal(0, 2)
+end
 
 @wren function hospital(delays, risks, records)
     mu = delay ~ delays

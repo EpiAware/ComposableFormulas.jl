@@ -17,14 +17,10 @@ With Julia 1.12 or later:
 
 ```julia
 using Pkg
-Pkg.add(url = "https://github.com/EpiAware/ComposableFormulas.jl")
+Pkg.add("ComposableFormulas")
 ```
 
-The example below also uses StatsModels for `@formula`, and AlgebraOfGraphics and CairoMakie for the plot:
-
-```julia
-Pkg.add(["StatsModels", "AlgebraOfGraphics", "CairoMakie"])
-```
+The code on this page also uses StatsModels for `@formula`, and AlgebraOfGraphics and CairoMakie for the plot.
 
 ## Getting started
 
@@ -64,7 +60,7 @@ R(θ)    # R for each row of `people`, from 0.61 to 1.83
  0.9160520686201274
 ```
 
-`priors(R)`, from `using ComposableFormulas: priors`, gives a prior for each parameter, and needs the Distributions package loaded. [InferenceAdapters](https://distributionsinference.epiaware.org/dev/) then fits the formula with Wren or Turing, as the fitting tutorial in the documentation shows.
+[InferenceAdapters](https://distributionsinference.epiaware.org/dev/) lists and changes the priors, and fits the formula with Wren or Turing, as the fitting tutorial in the documentation shows.
 
 A bar for each row, with [AlgebraOfGraphics](https://aog.makie.org/stable/), shows that age has the same effect in both places:
 
@@ -78,7 +74,7 @@ draw(
 )
 ```
 
-![](akixrhr.png){width=600px height=450px}
+![](ovtegwu.png){width=600px height=450px}
 
 ## Related packages
 - [ComposableTimeSeries.jl](https://composabletimeseries.epiaware.org/dev/) has random walks, autoregressions and other series that can be a term in a formula.

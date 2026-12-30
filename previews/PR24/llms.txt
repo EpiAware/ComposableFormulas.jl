@@ -19,7 +19,6 @@ Full signatures and docstrings live in [Public API](lib/public.md) or via `@doc 
 - `offset`: A known number for each row, added on the scale of the link, for the right side of a formula.
 - `parameters`: The parameters of a term, a named tuple of `Parameter`s.
 - `predictor`: The predictor that a formula describes, a function from parameters to one number for each row of `table`, in the order of its rows.
-- `priors`: The prior of each parameter of the predictor `E`, in the shape of the parameters.
 - `read_term`: Read the term `model(week)` of a formula, or `(model(week) | place)`, and return an object that describes it.
 - `row_effects`: The effect of a term in each row, a vector.
 
@@ -46,8 +45,6 @@ Full signatures and docstrings live in [Public API](lib/public.md) or via `@doc 
 
 - [Public API](lib/public.md): Full public API reference for ComposableFormulas.jl.
 - [Internal API](lib/internals.md): Internal implementation documentation for ComposableFormulas.jl.
-- [Distributions](extensions/distributions.md): Gives each parameter of a formula a prior, as a Distributions.jl distribution.
-- [Distributions + InferenceAdapters](extensions/inference-adapters.md): Lets InferenceAdapters.jl fit a formula: `to_logdensity`, `to_wren` and `to_turing` take a predictor in place of a distribution, and the likelihood receives the number for each row.
 - [EnzymeCore](extensions/enzyme-core.md): Stops Enzyme.jl in forward mode where it has taken a constant parameter for its own derivative, as the gradient would be wrong.
 - [Mooncake](extensions/mooncake.md): Marks the names and levels that a predictor was built from as constant for Mooncake.jl, so that a gradient does no work for them.
 
