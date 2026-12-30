@@ -21,8 +21,11 @@ function _rows(path, p::Parameter, given, labels)
             name = Symbol(join(path, ".")), value = _start(p, prior), prior,
             support = (p.lower, p.upper),
             labels = p isa Parameter{0} ? nothing : labels,
-            default = _is_default(given), usual = _default(p),
-            free = _is_estimated(p, prior),
+            default = _is_whole(p.prior) ? given === nothing :
+                _is_default(given),
+            usual = _default(p), free = _is_estimated(p, prior),
+            # The values have one prior between them.
+            together = _is_whole(p.prior),
         ),
     ]
 end
@@ -32,7 +35,14 @@ _is_default(given::AbstractArray) = map(isnothing, given)
 # Where a fit starts.
 _start(::Parameter{0}, prior) = _centre(prior)
 _start(p::Parameter, prior) = prior isa AbstractArray ? map(_centre, prior) :
+    _is_whole(prior) ? _middle_of_all(p, prior) :
     fill(_centre(prior), p.size)
+# Some distributions have no mean.
+function _middle_of_all(p, prior)
+    middle = collect(float(mean(prior)))
+    return all(isfinite, middle) ? middle :
+        fill(_centre(_default_for_range(p)), p.size)
+end
 _centre(::Nothing) = 0.0
 _centre(x::Real) = float(x)
 # A flat prior has no median.

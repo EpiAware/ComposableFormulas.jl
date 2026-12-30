@@ -10,7 +10,7 @@ function value_paths(E::Predictor, row)
 end
 # For other arrays, the name with what each number is for.
 function _own_paths(row, path)
-    row.value isa AbstractArray || return [path]
+    row.value isa AbstractArray && !row.together || return [path]
     each = something(row.labels, CartesianIndices(row.value))
     return [
         (Base.front(path)..., Level(last(path), _index(label)))

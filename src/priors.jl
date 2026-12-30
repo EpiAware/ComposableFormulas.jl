@@ -4,8 +4,8 @@
 # `nothing` for each element.
 
 # The prior that a parameter has if nobody chose one, on the scale of the link.
-function _default(p::Parameter)
-    p.prior === nothing || return p.prior
+_default(p::Parameter) = something(p.prior, _default_for_range(p))
+function _default_for_range(p)
     (; lower, upper) = p
     isfinite(lower) && isfinite(upper) && return Uniform(lower, upper)
     isfinite(lower) || isfinite(upper) || return Normal(0, 1)
@@ -42,8 +42,7 @@ _check_ranges(p::Parameter, ::Nothing, path) = nothing
 _check_ranges(p::Parameter, given::AbstractArray, path) =
     foreach(x -> _check_ranges(p, x, path), given)
 function _check_ranges(p::Parameter, given, path)
-    lower, upper = _ends(given)
-    lower >= p.lower && upper <= p.upper && return nothing
+    _is_inside(p, given) && return nothing
     throw(
         ArgumentError(
             "`$(chop(path))` cannot go " * _range_text(p) * ", and its " *
@@ -58,5 +57,20 @@ _truncated_text(p) = isfinite(p.upper) ?
     "`truncated(prior, $(_text(p.lower)), $(_text(p.upper)))`" :
     "`truncated(prior; lower = $(_text(p.lower)))`"
 _text(x::Real) = isinteger(x) ? string(Int(x)) : string(x)
-_ends(x::Real) = (x, x)
-_ends(d) = (minimum(d), maximum(d))
+_is_inside(p, x::Real) = p.lower <= x <= p.upper
+function _is_inside(p, prior)
+    _is_whole(prior) || return minimum(prior) >= p.lower &&
+        maximum(prior) <= p.upper
+    # Not all of these say what their range is, so this moves one number at a
+    # time out of the range, and asks if the prior allows it.
+    middle = _middle_of_all(p, prior)
+    outside = filter(isfinite, (p.lower - 1, p.upper + 1))
+    return !any(Iterators.product(eachindex(middle), outside)) do (i, x)
+        moved = copy(middle)
+        moved[i] = x
+        _allows(prior, moved)
+    end
+end
+# A product of different distributions has no `insupport`.
+_allows(prior, x) = applicable(insupport, prior, x) ? insupport(prior, x) :
+    logpdf(prior, x) > -Inf

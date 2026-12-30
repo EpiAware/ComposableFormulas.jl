@@ -21,8 +21,8 @@ module ComposableFormulas
 # Module-scope `using` and `import` statements live here, not in the
 # included files.
 using Dates: TimeType
-using Distributions: Distributions, Normal, Uniform, UnivariateDistribution,
-    logpdf, quantile, truncated
+using Distributions: Distributions, Distribution, Normal, Uniform,
+    UnivariateDistribution, insupport, logpdf, quantile, truncated
 using InferenceAdapters: InferenceAdapters, Cell, Level
 import InferenceAdapters: estimated_rows, extra_logprior, extra_prior_state,
     named_rows, parameter_rows, path_hint, reconstruct_rows,
