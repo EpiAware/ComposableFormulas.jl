@@ -4,13 +4,14 @@ These pages are for anyone who builds models in Julia, and needs a number in one
 
 ## A first example
 
-The risk of death rises with age. `predictor` turns that sentence, written as a formula, into a function that gives a risk for each row of a table. The example uses these packages:
+The risk of death rises with age. `predictor` turns that sentence, written as a formula, into a function that gives a risk for each row of a table.
 
 ```julia
 using Pkg
-Pkg.add(url = "https://github.com/EpiAware/ComposableFormulas.jl")
-Pkg.add(["StatsModels"])
+Pkg.add("ComposableFormulas")
 ```
+
+The example below also uses StatsModels.
 
 ```julia
 using ComposableFormulas: predictor, logit

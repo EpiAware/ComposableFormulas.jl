@@ -1,12 +1,13 @@
 # Effects of groups
 
-This page is for anyone who needs a number in a model, such as a reproduction number R, to depend on who and where people are. It assumes you can load a table in Julia, and nothing about formulas. The code on this page uses these packages:
+This page is for anyone who needs a number in a model, such as a reproduction number R, to depend on who and where people are. It assumes you can load a table in Julia, and nothing about formulas.
 
 ```julia
 using Pkg
-Pkg.add(url = "https://github.com/EpiAware/ComposableFormulas.jl")
-Pkg.add(["StatsModels", "DataFramesMeta", "AlgebraOfGraphics", "CairoMakie"])
+Pkg.add("ComposableFormulas")
 ```
+
+The code on this page also uses StatsModels, DataFramesMeta, AlgebraOfGraphics and CairoMakie.
 
 ## A table and a formula
 
@@ -54,7 +55,7 @@ intercept, coef = log(1.5), [log(0.8), log(0.5)]
 bars(@transform(people, :R = R((; intercept, coef))))
 ```
 
-![](oymzmpj.png){width=800px height=300px}
+![](bsscmpm.png){width=800px height=300px}
 
 Every place has the same three bars, as the formula does not mention place.
 
@@ -77,7 +78,7 @@ draw(
 )
 ```
 
-![](fjxxfnr.png){width=800px height=350px}
+![](rtpvdzv.png){width=800px height=350px}
 
 With `σ` at 0 places are the same, and they move apart as it grows.
 
@@ -91,7 +92,7 @@ R_pair = [1.5, 1.2, 0.7, 1.5, 0.6, 0.5, 1.0, 1.2, 0.4, 0.8, 0.8, 0.8]
 bars(@transform(people, :R = interaction((; coef = log.(R_pair)))))
 ```
 
-![](ttgxsic.png){width=800px height=300px}
+![](vjksiwn.png){width=800px height=300px}
 
 Each bar is free, which needs enough data for every pair. `(1 | age & place)` instead makes the pairs similar to each other, with the parameters `age_place = (σ, z)`.
 
@@ -117,7 +118,7 @@ draw(
 )
 ```
 
-![](tvebrxa.png){width=600px height=450px}
+![](qsheqsg.png){width=600px height=450px}
 
 R falls everywhere, and fastest in the West, where it starts highest. The intercepts and the slopes are independent, unlike `(1 + week | place)` in lme4.
 
@@ -145,7 +146,7 @@ draw(
 )
 ```
 
-![](ljdihyi.png){width=600px height=450px}
+![](hhwynad.png){width=600px height=450px}
 
 Cases double when the population does, and the effects of age are on the rate for each person.
 
@@ -184,6 +185,6 @@ draw(
 )
 ```
 
-![](knpmwbx.png){width=600px height=450px}
+![](zskxzly.png){width=600px height=450px}
 
 Every age and place has a delay, including those of nobody in the line list.
