@@ -36,7 +36,7 @@ ComposableFormulasMooncakeExt = "Mooncake"
 [compat]
 Dates = "1"
 Distributions = "0.25.130"
-DocStringExtensions = "0.9.5"
+DocStringExtensions = "0.9.5, 0.10"
 EnzymeCore = "0.8"
 InferenceAdapters = "0.1"
 InverseFunctions = "0.1"
