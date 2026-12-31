@@ -55,7 +55,7 @@ intercept, coef = log(1.5), [log(0.8), log(0.5)]
 bars(@transform(people, :R = R((; intercept, coef))))
 ```
 
-![](bsscmpm.png){width=800px height=300px}
+![](cwziohr.png){width=800px height=300px}
 
 Every place has the same three bars, as the formula does not mention place.
 
@@ -78,7 +78,7 @@ draw(
 )
 ```
 
-![](rtpvdzv.png){width=800px height=350px}
+![](xijbudc.png){width=800px height=350px}
 
 With `σ` at 0 places are the same, and they move apart as it grows.
 
@@ -92,7 +92,7 @@ R_pair = [1.5, 1.2, 0.7, 1.5, 0.6, 0.5, 1.0, 1.2, 0.4, 0.8, 0.8, 0.8]
 bars(@transform(people, :R = interaction((; coef = log.(R_pair)))))
 ```
 
-![](vjksiwn.png){width=800px height=300px}
+![](qrvlppv.png){width=800px height=300px}
 
 Each bar is free, which needs enough data for every pair. `(1 | age & place)` instead makes the pairs similar to each other, with the parameters `age_place = (σ, z)`.
 
@@ -118,7 +118,7 @@ draw(
 )
 ```
 
-![](qsheqsg.png){width=600px height=450px}
+![](cgmcyvf.png){width=600px height=450px}
 
 R falls everywhere, and fastest in the West, where it starts highest. The intercepts and the slopes are independent, unlike `(1 + week | place)` in lme4.
 
@@ -146,7 +146,7 @@ draw(
 )
 ```
 
-![](hhwynad.png){width=600px height=450px}
+![](usqhtxd.png){width=600px height=450px}
 
 Cases double when the population does, and the effects of age are on the rate for each person.
 
@@ -185,6 +185,6 @@ draw(
 )
 ```
 
-![](zskxzly.png){width=600px height=450px}
+![](lgsqluk.png){width=600px height=450px}
 
 Every age and place has a delay, including those of nobody in the line list.

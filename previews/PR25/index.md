@@ -74,7 +74,7 @@ draw(
 )
 ```
 
-![](vwjdcgi.png){width=600px height=450px}
+![](tznclcp.png){width=600px height=450px}
 
 ## Related packages
 - [ComposableTimeSeries.jl](https://composabletimeseries.epiaware.org/dev/) has random walks, autoregressions and other series that can be a term in a formula.
