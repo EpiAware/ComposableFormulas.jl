@@ -37,6 +37,8 @@ The fields are internal: `size`, `lower`, `upper` and `prior`.
 # Keyword Arguments
 - `lower`, `upper`: the range of the number, or of each element.
 - `prior`: a distribution for the number, or for each element.
+  It can also be one for the whole array, of the same size, such as a
+  `Dirichlet` for numbers that add up to 1.
 
 # Examples
 
